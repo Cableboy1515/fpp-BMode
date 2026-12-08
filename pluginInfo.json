@@ -1,0 +1,45 @@
+{
+	"repoName": "fpp-PlaylistSwap",
+	"name": "Playlist Swap",
+	"author": "Chris Dewald (Cableboy1515)",
+	"description": "Switch between paired playlists on demand, for example a weather version of your show without the projector. It switches at the end of the current song (or immediately, with optional audio and light fades) and lands on the matching song. It can run Command Presets to turn elements off and back on, and it switches back by hand or automatically. Trigger it from a button, the scheduler or Home Assistant. Runs on this player only.",
+	"homeURL": "https://github.com/Cableboy1515/fpp-PlaylistSwap",
+	"srcURL": "https://github.com/Cableboy1515/fpp-PlaylistSwap.git",
+	"bugURL": "https://github.com/Cableboy1515/fpp-PlaylistSwap/issues",
+	"allowUpdates": 1,
+	"releaseNotesStyle": "gitHistory",
+	"privacy": {
+		"summary": "Changes which playlist your show plays when you or an automation ask it to. Runs on this player only and sends nothing anywhere.",
+		"sends": [],
+		"collects": [],
+		"sensors": [],
+		"remoteAccess": "none",
+		"systemChanges": [
+			{
+				"kind": "core-settings",
+				"what": "adds a helper playlist (_PlaylistSwap_Handoff), removed on uninstall; immediate switches with fades briefly lower and restore the volume"
+			}
+		],
+		"closedCode": false,
+		"other": "Adds FPP Commands that change the running playlist and run the Command Presets you choose. As with FPP's own commands, anyone who can reach this player can run them."
+	},
+	"versions": [
+		{
+			"minFPPVersion": "9.0",
+			"maxFPPVersion": "9.99",
+			"branch": "fpp9",
+			"sha": ""
+		},
+		{
+			"minFPPVersion": "10.0",
+			"maxFPPVersion": "0",
+			"branch": "master",
+			"sha": ""
+		}
+	],
+	"dependencies": {
+		"packages": [
+			"python3"
+		]
+	}
+}

@@ -1,0 +1,40 @@
+[
+	{
+		"name": "PlaylistSwap - Switch to Alternate",
+		"script": "switch.sh",
+		"description": "Switch the running playlist to its alternate (e.g. weather) playlist at the matching song.",
+		"args": [
+			{ "name": "timing", "type": "string", "description": "When", "optional": true,
+			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
+			{ "name": "origin", "type": "string", "description": "Trigger type", "optional": true,
+			  "contents": ["Manual", "Auto"], "default": "Manual",
+			  "help": "Use Auto for weather or sensor automations. Auto requests respect the anti-flap hold time." }
+		]
+	},
+	{
+		"name": "PlaylistSwap - Return to Normal",
+		"script": "return.sh",
+		"description": "Switch back from the alternate playlist to the normal playlist at the matching song.",
+		"args": [
+			{ "name": "timing", "type": "string", "description": "When", "optional": true,
+			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
+			{ "name": "origin", "type": "string", "description": "Trigger type", "optional": true,
+			  "contents": ["Manual", "Auto"], "default": "Manual" }
+		]
+	},
+	{
+		"name": "PlaylistSwap - Toggle",
+		"script": "toggle.sh",
+		"description": "Switch to the alternate playlist, or back if already switched. Handy for a single GPIO button.",
+		"args": [
+			{ "name": "timing", "type": "string", "description": "When", "optional": true,
+			  "contents": ["Default", "End of song", "Now"], "default": "Default" }
+		]
+	},
+	{
+		"name": "PlaylistSwap - Cancel",
+		"script": "cancel.sh",
+		"description": "Cancel a switch or return that is armed but has not happened yet.",
+		"args": []
+	}
+]
