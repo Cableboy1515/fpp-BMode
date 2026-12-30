@@ -26,6 +26,13 @@ on. This Falcon Player plugin does the same for your light show.
 - The page has four tabs: **Status** (with a setup checklist until you're done),
   **Setup** (elements and shows, with a *What plays when* table worked out from
   them), **Triggers** (offline checks, weather and FPP warnings) and **Settings**.
+- **Changes save themselves.** Switches and lists save at once, text after a
+  short pause, numbers when you leave the field, and deletes after a 10-second
+  Undo. While a playlist is playing, a change that would affect the show (switch
+  playlists, take something out, change a blackout, or fire a trigger right
+  away) waits at the top of the page with what it will do, until you choose
+  *Apply at end of song*, *Apply now* or *Discard*. Changes with no effect on
+  the show still save straight away.
 - **Shows** pair your normal **A-Mode** playlist with any number of **B-Mode**
   playlists, each marked with the elements it leaves out. B-Mode plays the
   playlist that leaves out everything currently out, dropping as little else

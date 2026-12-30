@@ -13,6 +13,7 @@ function getEndpointsfppBMode()
         array('method' => 'GET',  'endpoint' => 'status',     'callback' => 'fppBMode_status'),
         array('method' => 'GET',  'endpoint' => 'preview',    'callback' => 'fppBMode_preview'),
         array('method' => 'POST', 'endpoint' => 'config',     'callback' => 'fppBMode_saveConfig'),
+        array('method' => 'POST', 'endpoint' => 'impact',     'callback' => 'fppBMode_impact'),
         array('method' => 'POST', 'endpoint' => 'check/:rule', 'callback' => 'fppBMode_check'),
         array('method' => 'POST', 'endpoint' => 'testnotify', 'callback' => 'fppBMode_testNotify'),
         array('method' => 'POST', 'endpoint' => 'clearhistory', 'callback' => 'fppBMode_clearHistory'),
@@ -118,12 +119,31 @@ function fppBMode_saveConfig()
     if (!is_array(json_decode($body, true))) {
         return json(array('ok' => false, 'message' => 'Expected a JSON object'));
     }
-    list($rc, $out) = fppBMode_python(array('save-config'), $body);
+    $args = array('save-config');
+    if (isset($_GET['timing']) && in_array($_GET['timing'], array('song', 'now'), true)) {
+        $args[] = $_GET['timing'];
+    }
+    list($rc, $out) = fppBMode_python($args, $body);
     $cfg = json_decode($out, true);
     if ($rc !== 0 || !is_array($cfg)) {
         return json(array('ok' => false, 'message' => 'Could not save settings (see the plugin log)'));
     }
     return json(array('ok' => true, 'message' => 'Saved', 'config' => $cfg));
+}
+
+// POST /api/plugin/fpp-BMode/impact  - what saving this config would do now (saves nothing)
+function fppBMode_impact()
+{
+    $body = file_get_contents('php://input');
+    if (!is_array(json_decode($body, true))) {
+        return json(array('error' => 'Expected a JSON object'));
+    }
+    list($rc, $out) = fppBMode_python(array('impact'), $body);
+    $r = json_decode($out, true);
+    if ($rc !== 0 || !is_array($r)) {
+        return json(array('error' => 'Could not work out the effect (see the plugin log)'));
+    }
+    return json($r);
 }
 
 // GET /api/plugin/fpp-BMode/preview  - read-only dry run of a mode change

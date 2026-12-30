@@ -15,7 +15,7 @@ detached. Python standard library only.
   swap.py request enter|return|toggle [timing] [Manual|Auto] [elements]
   swap.py cancel | answer <id> yes|no | event | startup | endwatch
   swap.py monitor | ensure-monitor | stop-monitor | check <rule-id>
-  swap.py preview | test-notify | cleanup | save-config < json
+  swap.py preview | test-notify | cleanup | save-config [song|now] < json | impact < json
 """
 
 import json
@@ -72,9 +72,10 @@ def find_bmode(cfg, playlist, show=None):
     return None
 
 
-def forget_removed(cfg, s):
+def forget_removed(cfg, s, actions=None):
     """Drop elements that are no longer configured from the state, releasing
-    any blackout B-Mode put on their models. Returns the removed ids."""
+    any blackout B-Mode put on their models. Returns the removed ids. With
+    `actions` (a list), the release commands are collected, not run."""
     known = set(all_element_ids(cfg))
     gone = set()
     for k in list(s["sources"]):
@@ -90,10 +91,32 @@ def forget_removed(cfg, s):
         models = blacked.pop(eid)
         gone.add(eid)
         if models:
-            run_actions([("Overlay Model State", [",".join(models), "Disabled"])])
+            act = ("Overlay Model State", [",".join(models), "Disabled"])
+            if actions is None:
+                run_actions([act])
+            else:
+                actions.append(act)
     if s.get("pending") and s["pending"].get("required"):
         s["pending"]["required"] = [e for e in s["pending"]["required"] if e in known]
     return sorted(gone)
+
+
+def drop_orphans(cfg, s):
+    """Forget removed elements and disabled/removed triggers. True if the set
+    of out elements may have changed."""
+    changed = bool(forget_removed(cfg, s))
+    live = {r["id"] for r in core.all_rules(cfg) if r["enabled"]}
+    for k in list(s["sources"]):
+        if k.startswith("rule:") and k[5:] not in live:
+            s["sources"].pop(k)
+            changed = True
+    for rid in list(s["rules"]):
+        if rid not in live:
+            s["rules"].pop(rid)
+    for qid, q in list(s["questions"].items()):
+        if q["rule"] not in live:
+            s["questions"].pop(qid)
+    return changed
 
 
 def required(s):
@@ -499,8 +522,10 @@ def do_request(action, timing, origin, elements_arg="", playlist_arg=""):
         finish(cfg, s, info)
 
 
-def after_save(cfg):
-    """Settings were saved: forget removed elements and fix the show to match."""
+def after_save(cfg, timing=None):
+    """Settings were saved: forget removed elements and triggers, then bring
+    the show in line with the new settings (nothing happens if nothing
+    changed)."""
     try:
         info = C.status_info(C.get_status())
     except NETERR as e:
@@ -511,11 +536,106 @@ def after_save(cfg):
         gone = forget_removed(cfg, s)
         if gone:
             note(s, "Removed element(s) %s: no longer out; any blackout released" % ", ".join(gone))
-            if info:
-                reconcile(cfg, s, info, None, " (element removed)")
-                finish(cfg, s, info)
-            else:
-                C.save_state(s)
+        drop_orphans(cfg, s)
+        if info:
+            reconcile(cfg, s, info, timing, " (settings changed)")
+            finish(cfg, s, info)
+        else:
+            C.save_state(s)
+
+
+def impact(new_raw):
+    """What saving `new_raw` would do right now. Changes nothing.
+
+    Returns {"live", "playing", "impacts": [text], "trips": [text]}."""
+    import copy
+    old = C.load_config()
+    new = core.normalize_config(new_raw)
+    s_old = C.load_state()
+    s_new = copy.deepcopy(s_old)
+    release = []
+    forget_removed(new, s_new, release)
+    live_rules = {r["id"] for r in core.all_rules(new) if r["enabled"]}
+    for k in list(s_new["sources"]):
+        if k.startswith("rule:") and k[5:] not in live_rules:
+            s_new["sources"].pop(k)
+    try:
+        info = C.status_info(C.get_status())
+    except NETERR:
+        info = {"playing": False, "playlist": "", "warnings": []}
+    live = bool(info["playing"]) or bool(s_old.get("pending"))
+    out = {"live": live, "playing": info.get("playlist") if info["playing"] else "", "impacts": [], "trips": []}
+    names = lambda cfg, ids: ", ".join(element_names(cfg, sorted(ids)))  # noqa: E731
+    req_old, cov_old = core.expand_out(old, required(s_old))
+    req_new, cov_new = core.expand_out(new, required(s_new))
+    imp = out["impacts"]
+    for e in sorted(req_new - req_old):
+        imp.append("take out " + names(new, [e]))
+    for e in sorted(req_old - req_new):
+        imp.append("bring back " + names(old, [e]) if e in {x["id"] for x in old["elements"]} else "bring back a removed element")
+    # Playlist the show would play
+    if info["playing"]:
+        sh_new, cur = core.find_show(new["shows"], info["playlist"])
+        sh_old, _ = core.find_show(old["shows"], info["playlist"])
+        t_new = core.choose_variant(sh_new, cov_new)["playlist"] if sh_new else None
+        t_old = core.choose_variant(sh_old, cov_old)["playlist"] if sh_old else None
+        if t_new and t_new != t_old and t_new != info["playlist"]:
+            imp.append("switch to " + t_new)
+        elif sh_old and not sh_new and req_old:
+            imp.append("stop managing " + info["playlist"])
+    # Blackouts and presets
+    lay = None
+    def blacked(cfg, req):
+        nonlocal lay
+        res = set()
+        for e in cfg["elements"]:
+            if e["id"] in req and e["onOut"]["blackout"]:
+                if lay is None:
+                    lay = fpp_layout()
+                res |= set(element_models(e, lay))
+        return res
+    b_old, b_new = blacked(old, req_old), blacked(new, req_new)
+    for _cmd, args in release:
+        b_old |= set(args[0].split(","))
+    if b_new - b_old:
+        imp.append("black out " + ", ".join(sorted(b_new - b_old)))
+    if b_old - b_new:
+        imp.append("release the blackout on " + ", ".join(sorted(b_old - b_new)))
+    by_new = {e["id"]: e for e in new["elements"]}
+    pre = [p for e in sorted(req_new - req_old) for p in by_new[e]["onOut"]["offPresets"]]
+    pre += [p for e in sorted(req_old - req_new) if e in by_new for p in by_new[e]["onOut"]["onPresets"]]
+    if pre:
+        imp.append("run " + ", ".join(pre))
+    # Triggers that would fire straight away on their latest reading
+    old_rules = {r["id"]: r for r in core.all_rules(old)}
+    for r in core.all_rules(new):
+        if not r["enabled"] or r["id"].startswith("health-"):
+            continue
+        rs = s_old["rules"].get(r["id"]) or {}
+        if rs.get("tripped"):
+            continue
+        v = rs.get("value")
+        fires = False
+        if r["type"] in core.NUMERIC_RULES and isinstance(v, (int, float)):
+            fires = v >= r["params"]["enter"]
+            o = old_rules.get(r["id"])
+            if o and o["enabled"] and o["type"] == r["type"] and v >= o["params"]["enter"]:
+                fires = False          # would already have fired with the old settings
+        elif r["type"] == "warning_text" and r["params"].get("text"):
+            fires = any(r["params"]["text"].lower() in w.lower() for w in info.get("warnings") or [])
+            o = old_rules.get(r["id"])
+            if o and o["enabled"] and o["params"].get("text", "").lower() == r["params"]["text"].lower():
+                fires = False
+        if fires and info["playing"] and not new["dryRun"]:
+            u = {"wind_gust": " mph", "wind_speed": " mph", "rain_chance": "%", "snowfall": " in"}.get(r["type"], "")
+            out["trips"].append("%s would trigger now%s" % (r["name"], " (%s%s)" % (v, u) if v is not None else ""))
+    if old["dryRun"] and not new["dryRun"] and info["playing"]:
+        active = [r["name"] for r in core.all_rules(new) if (s_old["rules"].get(r["id"]) or {}).get("tripped")]
+        if active:
+            imp.append("turn off dry run while %s is active" % ", ".join(active))
+    if not info["playing"]:
+        out["impacts"], out["trips"] = [], []
+    return out
 
 
 def do_cancel():
@@ -829,8 +949,10 @@ def main(argv):
             C.write_json(C.CONFIG_FILE, cfg)
             print(json.dumps(cfg))
             sys.stdout.flush()
-            after_save(cfg)
+            after_save(cfg, {"song": "song", "now": "now"}.get(arg(2, "")))
             ensure_monitor()
+        elif a == "impact":
+            print(json.dumps(impact(json.loads(sys.stdin.read() or "{}"))))
         else:
             print(__doc__)
             return 2

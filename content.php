@@ -31,6 +31,7 @@
   #fppBM .nav-tabs .nav-link.active, #fppBM .nav-tabs .nav-link.active:hover { color: var(--bs-emphasis-color); background-color: var(--bs-body-bg); }
 </style>
 <div id="fppBM" class="container-fluid px-0">
+  <div id="fppBM_held" class="alert alert-warning d-none position-sticky top-0" style="z-index:5" role="status" aria-live="polite"></div>
   <ul class="nav nav-tabs nav-fill mb-3" role="tablist" id="fppBM_tabs">
     <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="status"><i class="fas fa-tachometer-alt d-none d-sm-inline"></i> Status</button></li>
     <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="setup"><i class="fas fa-layer-group d-none d-sm-inline"></i> Setup</button></li>
@@ -319,15 +320,18 @@
       <p><strong>Offline checks.</strong> <em>FPP output controller</em> uses FPP's own "Cannot Ping … Channel Data Target" warnings, raised after
         3 failed pings (outputs with monitoring on). Ping, port and web checks must fail 3 times in a row. For a Raspberry Pi, a web page that only
         answers when its software is running is the best check.</p>
+      <p><strong>Saving.</strong> Changes save by themselves: switches and lists at once, text after a short pause, numbers when you
+        leave the field, and deletes after a 10-second Undo. While a playlist is playing, a change that would affect the show waits at
+        the top of the page, with what it will do, until you apply or discard it. Changes with no effect on the show save straight away.</p>
       <p class="mb-0"><strong>How the switch works.</strong> An end-of-song change writes a helper playlist named <code>_BMode_Handoff</code>
         (element presets, then <em>Start Playlist At Item</em>) and gives it to FPP's <em>Insert Playlist After Current</em>, so FPP changes
         playlists exactly at the song boundary. Leave that playlist alone. Log: <code>logs/plugin-fpp-BMode.log</code>.</p>
     </div>
   </details>
   </div>
-  <div class="mb-3 position-sticky bottom-0 py-2 bg-body" id="fppBM_saveBar">
-    <button type="button" class="btn btn-success" id="fppBM_save"><i class="fas fa-save"></i> Save settings</button>
-    <span class="ms-2 small text-body-secondary" id="fppBM_dirty"></span>
+  <div class="mb-3 position-sticky bottom-0 py-2 bg-body small" id="fppBM_saveBar">
+    <div id="fppBM_undo" class="alert alert-secondary py-1 px-2 mb-1 d-none" role="status"></div>
+    <div id="fppBM_dirty" aria-live="polite"></div>
   </div>
 
 </div>
@@ -335,7 +339,7 @@
 <script>
 (function () {
     var API = '/api/plugin/fpp-BMode/';
-    var cfg = null, playlists = [], presets = [], dirty = false, last = null, ticks = 0;
+    var cfg = null, playlists = [], presets = [], last = null, ticks = 0;
     var RULE_TYPES = {
         wind_gust: 'Forecast wind gusts', wind_speed: 'Forecast sustained wind', rain_chance: 'Forecast chance of rain',
         snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', warning_text: 'FPP warning contains text'
@@ -381,8 +385,182 @@
         return e;
     }
     function opt(v, label, sel) { var o = el('option', { value: v, text: label || v }); if (sel) { o.selected = true; } return o; }
-    function removed(name) { $.jGrowl('Removed ' + name + '. Press Save to apply.', { themeState: 'warning' }); }
-    function markDirty() { var was = dirty; dirty = true; $('#fppBM_dirty').text('Unsaved changes'); saveBarVis(); if (cfg) { renderCoverage(); } if (!was && last) { renderStatus(last); } }
+    // ---------- autosave ----------
+    // Changes save by themselves. While a playlist is playing, a change that
+    // would affect the show is held until you apply it (the server works out
+    // the effect with the same logic it uses to switch).
+    var saveTimer = null, saving = false, again = false, held = null, lastSaveLive = 0, saveError = '';
+    var editedTabs = {}, pendingDeletes = [];
+    function unsaved() { return !!(held || saving || saveTimer || pendingDeletes.length); }
+    function markDirty(fast) {
+        // A switch, checkbox, list or a number field you've just left saves
+        // straight away; typing in a text box waits for a pause.
+        var ev = window.event, t = ev && ev.target;
+        if (ev && ev.type === 'change' && t && (t.tagName === 'SELECT' || /^(checkbox|radio|number)$/.test(t.type || ''))) { fast = true; }
+        editedTabs[currentTab()] = true;
+        if (cfg) { renderCoverage(); }
+        scheduleSave(fast === true ? 200 : 1500);
+    }
+    function scheduleSave(ms) {
+        if (saveTimer) { clearTimeout(saveTimer); }
+        saveTimer = setTimeout(function () { saveTimer = null; flush(); }, ms);
+        setSaveStatus();
+    }
+    function buildPayload() {
+        var c = JSON.parse(JSON.stringify(collect()));
+        // Deletes are only sent once their Undo has expired.
+        pendingDeletes.slice().reverse().forEach(function (d) { c[d.key].splice(Math.min(d.idx, c[d.key].length), 0, JSON.parse(JSON.stringify(d.item))); });
+        return c;
+    }
+    function incompleteShows(c) {
+        return (c.shows || []).some(function (sh) { return !sh.aMode || (sh.bModes || []).some(function (b) { return !b.playlist || b.playlist === sh.aMode; }); });
+    }
+    function flush() {
+        if (!cfg) { return; }
+        if (saving) { again = true; return; }
+        var payload = buildPayload();
+        saving = true; saveError = '';
+        setSaveStatus();
+        $.ajax({ url: API + 'impact', method: 'POST', contentType: 'application/json', data: JSON.stringify(payload), dataType: 'json', timeout: 45000 })
+            .done(function (im) {
+                var effects = im && !im.error ? (im.impacts || []).concat(im.trips || []) : [];
+                if (held && im && !im.error && !im.live) {
+                    // The show ended while changes were waiting: keep waiting for you.
+                    held.payload = payload; held.ended = true; held.effects = held.effects.length ? held.effects : effects;
+                    finishFlush(); renderHeld(); return;
+                }
+                if (im && !im.error && im.live && effects.length) {
+                    held = { payload: payload, effects: effects, playing: im.playing, ended: false };
+                    finishFlush(); renderHeld(); return;
+                }
+                doSave(payload, null, im && im.live);
+            })
+            .fail(function () { doSave(payload, null, false); });
+    }
+    function finishFlush() {
+        saving = false;
+        setSaveStatus();
+        if (again) { again = false; flush(); }
+    }
+    function doSave(payload, timing, live) {
+        saving = true;
+        setSaveStatus();
+        $.ajax({ url: API + 'config' + (timing ? '?timing=' + timing : ''), method: 'POST', contentType: 'application/json',
+                 data: JSON.stringify(payload), dataType: 'json', timeout: 60000 })
+            .done(function (r) {
+                if (!r.ok) { saveError = r.message || 'Could not save'; return; }
+                mergeSaved(r.config);
+                held = null; editedTabs = {}; lastSaveLive = live ? Date.now() : 0;
+                renderHeld();
+                refresh(false, true);
+            })
+            .fail(function (x) { saveError = 'Couldn\u2019t save (HTTP ' + x.status + ')'; })
+            .always(function () { finishFlush(); });
+    }
+    // Take the ids the server gave new elements and triggers, without
+    // redrawing anything you might be typing in.
+    function mergeSaved(sc) {
+        function merge(local, saved, keep) {
+            var j = 0;
+            local.forEach(function (o) {
+                if (!keep(o)) { return; }
+                var s = saved[j++];
+                if (s && !o.id && s.id) { o.id = s.id; }
+                Object.defineProperty(o, '_saved', { value: true, enumerable: false, configurable: true });
+            });
+        }
+        merge(cfg.elements, sc.elements || [], function (e) { return String(e.name || '').trim() !== ''; });
+        merge(cfg.rules, sc.rules || [], function () { return true; });
+    }
+    function whenSaved(fn) {
+        if (!saving && !saveTimer) { fn(); return; }
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; flush(); }
+        var t = setInterval(function () { if (!saving && !saveTimer) { clearInterval(t); fn(); } }, 200);
+    }
+    function setSaveStatus() {
+        var box = document.getElementById('fppBM_dirty');
+        if (!box) { return; }
+        box.textContent = '';
+        var c = cfg ? buildPayload() : null;
+        var t, cls = 'text-body-secondary';
+        if (saving) { t = 'Saving\u2026'; }
+        else if (saveTimer) { t = 'Changes not saved yet\u2026'; }
+        else if (saveError) { t = saveError; cls = 'text-danger'; }
+        else if (held) { t = held.ended ? 'Show ended \u00b7 changes waiting for you (top of the page)' : 'Show is running \u00b7 changes waiting for you (top of the page)'; cls = 'text-warning-emphasis'; }
+        else { t = 'All changes saved' + (lastSaveLive && Date.now() - lastSaveLive < 15000 ? ' \u00b7 no effect on the running show' : ''); }
+        box.appendChild(el('span', { class: cls }, [el('i', { class: 'fas ' + (saving || saveTimer ? 'fa-sync' : saveError ? 'fa-exclamation-circle' : held ? 'fa-pause-circle' : 'fa-check') + ' me-1' }), t]));
+        if (saveError) { box.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-link py-0', text: 'Retry', on: { click: function () { flush(); } } })); }
+        if (c && incompleteShows(c)) { box.appendChild(el('div', { class: 'small text-warning-emphasis', text: 'A show row without its playlists (or using the A-Mode playlist twice) isn\u2019t saved until it\u2019s filled in.' })); }
+        saveBarVis();
+    }
+    function renderHeld() {
+        var bar = document.getElementById('fppBM_held');
+        bar.textContent = '';
+        bar.classList.toggle('d-none', !held);
+        document.querySelectorAll('#fppBM_tabs .nav-link').forEach(function (b) {
+            var dot = b.querySelector('.fppBM-dot');
+            var want = !!(held && editedTabs[b.getAttribute('data-tab')]);
+            if (want && !dot) { b.appendChild(el('span', { class: 'fppBM-dot badge rounded-pill text-bg-warning ms-1', text: '\u2022', title: 'Changes waiting' })); }
+            if (!want && dot) { dot.remove(); }
+        });
+        setSaveStatus();
+        if (last) { renderStatus(last); }
+        if (!held) { return; }
+        bar.appendChild(el('div', { class: 'fw-semibold', text: held.ended ? 'Show ended \u00b7 your changes are waiting' : 'Show is running \u00b7 your changes aren\u2019t applied yet' }));
+        bar.appendChild(el('div', { class: 'small mb-2', text: (held.ended ? 'When you apply them, B-Mode will: ' : 'Applying them now will: ') + held.effects.join('; ') + '.' }));
+        var btns = el('div', { class: 'd-flex flex-wrap gap-2' });
+        if (held.ended) {
+            btns.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: 'Apply changes', on: { click: function () { applyHeld(null); } } }));
+        } else {
+            btns.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-primary', on: { click: function () { applyHeld('song'); } } }, [el('i', { class: 'fas fa-music me-1' }), 'Apply at end of song']));
+            btns.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', on: { click: function () { applyHeld('now'); } } }, [el('i', { class: 'fas fa-bolt me-1' }), 'Apply now']));
+        }
+        btns.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Discard changes', on: { click: discardHeld } }));
+        bar.appendChild(btns);
+    }
+    function applyHeld(timing) {
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+        commitDeletes();
+        doSave(buildPayload(), timing, !held.ended);
+    }
+    function discardHeld() {
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+        held = null; editedTabs = {}; pendingDeletes = []; lastSaveLive = 0; hideUndo();
+        renderHeld();
+        refresh(true);
+    }
+    // Undo for deletes
+    var undoTimer = null;
+    function removeItem(key, idx, name, rerender) {
+        commitDeletes();
+        var item = cfg[key].splice(idx, 1)[0];
+        pendingDeletes.push({ key: key, idx: idx, item: item });
+        rerender();
+        editedTabs[currentTab()] = true;
+        if (cfg) { renderCoverage(); }
+        var box = document.getElementById('fppBM_undo');
+        box.textContent = '';
+        box.appendChild(el('span', { text: 'Removed ' + name + '. ' }));
+        box.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 align-baseline', text: 'Undo', on: { click: function () {
+            var d = pendingDeletes.pop();
+            if (d) { cfg[d.key].splice(Math.min(d.idx, cfg[d.key].length), 0, d.item); }
+            hideUndo(); renderAll(); setSaveStatus();
+        } } }));
+        box.classList.remove('d-none');
+        undoTimer = setTimeout(function () { commitDeletes(); }, 10000);
+        setSaveStatus();
+    }
+    function hideUndo() {
+        if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
+        document.getElementById('fppBM_undo').classList.add('d-none');
+    }
+    function commitDeletes() {
+        if (!pendingDeletes.length) { return; }
+        pendingDeletes = [];
+        hideUndo();
+        scheduleSave(100);
+    }
+
     function fmtTime(t) { return new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
     function hhmm(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function field(label, control, help) {
@@ -392,7 +570,12 @@
     function input(obj, key, type, extra) {
         var i = el('input', Object.assign({ class: 'form-control form-control-sm', type: type || 'text' }, extra || {}));
         i.value = obj[key] === undefined || obj[key] === null ? '' : obj[key];
-        i.addEventListener('input', function () { obj[key] = type === 'number' ? parseFloat(i.value) : i.value; markDirty(); });
+        if (type === 'number') {
+            i.addEventListener('input', function () { obj[key] = parseFloat(i.value); if (cfg) { renderCoverage(); } });
+            i.addEventListener('change', function () { obj[key] = parseFloat(i.value); markDirty(); scheduleSave(150); });
+        } else {
+            i.addEventListener('input', function () { obj[key] = i.value; markDirty(); });
+        }
         return i;
     }
     function select(obj, key, options) {
@@ -622,7 +805,7 @@
                     el('span', { class: 'badge ' + k[1], text: k[0] }), nameText,
                     el('span', { class: 'small text-body-secondary', text: facts.join(' \u00b7 ') }),
                     hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
-                    removeBtn('Remove ' + (e.name || 'element'), function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); removed(e.name || 'element'); }),
+                    removeBtn('Remove ' + (e.name || 'element'), function () { removeItem('elements', idx, e.name || 'element', renderAll); }),
                     by.length ? el('span', { class: 'small text-body-secondary w-100', style: 'padding-left:1.5rem', text: 'Taken out by: ' + by.join(', ') }) : null
                 ], [c], !e._saved);
                 if (keepOpen) { d.open = true; }
@@ -716,7 +899,7 @@
             box.appendChild(collapsible(itemKey('show:', sh), [
                 title,
                 el('span', { class: 'small text-body-secondary', text: n + ' B-Mode playlist' + (n === 1 ? '' : 's') }),
-                removeBtn('Remove show ' + (sh.aMode || ''), function () { cfg.shows.splice(idx, 1); renderShows(); markDirty(); removed(sh.aMode || 'show'); })
+                removeBtn('Remove show ' + (sh.aMode || ''), function () { removeItem('shows', idx, sh.aMode || 'show', renderShows); })
             ], [
                 el('div', { class: 'row g-2' }, [el('div', { class: 'col-12 col-md-6' }, [el('label', { class: 'form-label small mb-0', text: 'A-Mode playlist (your normal show)' }), aSel])]),
                 bm,
@@ -786,12 +969,12 @@
                 : 'Looks at FPP\u2019s current warnings and tells you whether this trigger would fire. It doesn\u2019t switch anything or send a notification.' });
             var result = el('div', { class: 'small mt-1', 'aria-live': 'polite' });
             test.addEventListener('click', function () {
-                if (dirty) { $.jGrowl('Save first so the check uses these settings.', { themeState: 'danger' }); return; }
+                if (held) { $.jGrowl('Your waiting changes aren\u2019t applied yet, so this checks the saved settings.', { themeState: 'warning' }); }
                 result.textContent = isWx ? 'Getting the forecast\u2026' : 'Checking\u2026';
-                $.ajax({ url: API + 'check/' + encodeURIComponent(r.id), method: 'POST', dataType: 'json', timeout: 45000 })
+                whenSaved(function () { $.ajax({ url: API + 'check/' + encodeURIComponent(r.id), method: 'POST', dataType: 'json', timeout: 45000 })
                     .done(function (x) {
                         result.textContent = x.error && x.triggered === undefined ? x.error : testText(r, x);
-                    }).fail(function (x) { result.textContent = 'Check failed (HTTP ' + x.status + ')'; });
+                    }).fail(function (x) { result.textContent = 'Check failed (HTTP ' + x.status + ')'; }); });
             });
             var rTitle = el('strong', { text: r.name || 'New trigger' });
             var rName = input(r, 'name', 'text', { maxlength: 64 });
@@ -818,7 +1001,7 @@
                 el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel + ' \u00b7 takes out ' +
                     ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
-                removeBtn('Remove ' + (r.name || 'trigger'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); removed(r.name || 'trigger'); })
+                removeBtn('Remove ' + (r.name || 'trigger'), function () { removeItem('rules', idx, r.name || 'trigger', renderAll); })
             ], [
                 el('div', { class: 'mb-2' }, [check(r, 'enabled', 'Enabled')]),
                 el('div', { class: 'row g-2' }, rows),
@@ -1024,7 +1207,7 @@
     }
     function saveBarVis() {
         var bar = document.getElementById('fppBM_saveBar');
-        if (bar) { bar.classList.toggle('d-none', currentTab() === 'status' && !dirty); }
+        if (bar) { bar.classList.toggle('d-none', currentTab() === 'status' && !unsaved() && !saveError); }
     }
     function showTab(name) {
         if (TABS.indexOf(name) < 0) { name = 'status'; }
@@ -1130,9 +1313,9 @@
                     on: { click: function () { sendCommand(isOut ? 'B-Mode - Return to A-Mode' : 'B-Mode - Enter B-Mode', ['Default', 'Manual', e.name], (isOut ? 'Bringing back ' : 'Taking out ') + e.name); } } })]));
         });
         if (!(r.config.elements || []).length) { en.textContent = 'No elements set up yet.'; }
-        if (dirty) {
-            en.insertBefore(el('div', { class: 'small text-warning-emphasis mb-1' }, [el('i', { class: 'fas fa-exclamation-triangle me-1' }),
-                'You have unsaved changes. This shows your saved setup until you press Save.']), en.firstChild);
+        if (held) {
+            en.insertBefore(el('div', { class: 'small text-warning-emphasis mb-1' }, [el('i', { class: 'fas fa-pause-circle me-1' }),
+                'Some changes are waiting to be applied (see the top of the page). This shows the settings in use now.']), en.firstChild);
         }
 
         var qbox = document.getElementById('fppBM_questions');
@@ -1207,13 +1390,15 @@
     function refresh(full, preview) {
         $.ajax({ url: API + 'status', dataType: 'json' }).done(function (r) {
             last = r;
-            if (full || !cfg) { cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); renderAll(); renderSettings(r); }
+            if (full || !cfg) { cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); renderAll(); renderSettings(r); setSaveStatus(); }
             else { (cfg.elements || []).forEach(function (ee) { var hv = elementHealth(ee.id); if (hv) { document.querySelectorAll('[data-health="' + ee.id + '"]').forEach(function (hsp) { hsp.textContent = hv; hsp.classList.toggle('text-danger', hv.indexOf('OFFLINE') === 0); }); } });
                 (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
             renderStatus(r);
         });
         if (full || preview || ticks++ % 3 === 0) {
             $.ajax({ url: API + 'preview', dataType: 'json' }).done(renderPreview);
+            // Waiting changes: re-check their effect (and notice when the show ends).
+            if (held && !saving && !saveTimer && !full) { flush(); }
         }
     }
 
@@ -1338,29 +1523,18 @@
         box.classList.remove('d-none');
         box.scrollIntoView({ block: 'nearest' });
     });
-    $('#fppBM').on('change input', '[data-key]', markDirty);
+    $('#fppBM').on('input', '[data-key]:not([type=number])', function () { markDirty(); });
+    $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
     $('#fppBM_testNotify').on('click', function () {
-        if (dirty) { $.jGrowl('Save first so the test uses these settings.', { themeState: 'danger' }); return; }
         var b = $(this).prop('disabled', true);
-        $.ajax({ url: API + 'testnotify', method: 'POST', dataType: 'json', timeout: 70000 }).done(function (x) {
+        whenSaved(function () { $.ajax({ url: API + 'testnotify', method: 'POST', dataType: 'json', timeout: 70000 }).done(function (x) {
             var parts = [];
             if (x.mqtt !== null && x.mqtt !== undefined) { parts.push('Home Assistant: ' + (x.mqtt ? 'sent' : 'failed')); }
             if (x.email !== null && x.email !== undefined) { parts.push('Email: ' + (x.email ? 'sent' : 'failed')); }
             (x.detail || []).forEach(function (d) { parts.push(d); });
             $.jGrowl(parts.join(' \u00b7 ') || x.error || 'No channels are turned on.', { themeState: (x.mqtt === false || x.email === false || x.error) ? 'danger' : 'success' });
         }).fail(function (x) { $.jGrowl('Test failed (HTTP ' + x.status + ')', { themeState: 'danger' }); })
-          .always(function () { b.prop('disabled', false); });
-    });
-    $('#fppBM_save').on('click', function () {
-        var c = collect();
-        var bad = c.shows.some(function (sh) { return !sh.aMode || sh.bModes.some(function (b) { return !b.playlist || b.playlist === sh.aMode; }); });
-        if (bad) { $.jGrowl('Every show needs an A-Mode playlist, and each B-Mode playlist must be a different playlist.', { themeState: 'danger' }); return; }
-        $.ajax({ url: API + 'config', method: 'POST', contentType: 'application/json', data: JSON.stringify(c), dataType: 'json' })
-            .done(function (r) {
-                if (r.ok) { cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); dirty = false; $('#fppBM_dirty').text(''); renderAll(); saveBarVis(); refresh(false, true); }
-                $.jGrowl(r.message, { themeState: r.ok ? 'success' : 'danger' });
-                refresh(false, true);
-            }).fail(function (x) { $.jGrowl('Save failed (HTTP ' + x.status + ')', { themeState: 'danger' }); });
+          .always(function () { b.prop('disabled', false); }); });
     });
 
     // Section cards remember open/closed too.
@@ -1388,6 +1562,6 @@
 
     loadLists().always(function () { refresh(true); loadDiscovery(false); });
     setInterval(function () { if (!document.hidden) { refresh(false); } }, 5000);
-    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 })();
 </script>

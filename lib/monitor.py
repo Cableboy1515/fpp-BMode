@@ -312,19 +312,8 @@ def expire_questions(cfg, s, info, changes):
 
 
 def drop_orphans(cfg, s, changes):
-    if swap.forget_removed(cfg, s):
-        changes.append(" (element removed)")
-    live = {r["id"] for r in core.all_rules(cfg) if r["enabled"]}
-    for k in list(s["sources"]):
-        if k.startswith("rule:") and k[5:] not in live:
-            s["sources"].pop(k)
-            changes.append(" (rule removed or disabled)")
-    for rid in list(s["rules"]):
-        if rid not in live:
-            s["rules"].pop(rid)
-    for qid, q in list(s["questions"].items()):
-        if q["rule"] not in live:
-            s["questions"].pop(qid)
+    if swap.drop_orphans(cfg, s):
+        changes.append(" (element or trigger removed)")
 
 
 def tick(cfg, info, window):
