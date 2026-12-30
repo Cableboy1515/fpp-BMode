@@ -712,10 +712,9 @@
         return (s.tripped ? 'TRIGGERED' + (s.ack ? ' (handled)' : '') + ' \u00b7 ' : 'OK \u00b7 ') + v + (s.lastCheck ? ' \u00b7 ' + hhmm(s.lastCheck) : '');
     }
 
-    var UNITS = { wind_gust: ' mph', wind_speed: ' mph', rain_chance: '%', snowfall: ' in' };
     var WHAT = { wind_gust: 'highest gust', wind_speed: 'highest sustained wind', rain_chance: 'highest chance of rain', snowfall: 'total snowfall' };
     function testText(r, x) {
-        var u = UNITS[r.type] || '', when = '';
+        var u = UNITS[r.type] ? (UNITS[r.type] === '%' ? '%' : ' ' + UNITS[r.type]) : '', when = '';
         if (x.window) { when = x.windowGuessed ? ' in the next 4 hours (no show scheduled soon)' : ' between ' + hhmm(x.window[0]) + ' and ' + hhmm(x.window[1]); }
         var t;
         if (x.triggered === null || x.triggered === undefined) { t = 'Could not tell'; }
