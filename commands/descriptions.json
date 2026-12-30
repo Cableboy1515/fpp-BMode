@@ -2,30 +2,33 @@
 	{
 		"name": "B-Mode - Enter B-Mode",
 		"script": "switch.sh",
-		"description": "Switch the show to its B-Mode playlist (e.g. weather or a failed element) at the matching song.",
+		"description": "Take elements out of the show and switch to the B-Mode playlist that leaves them out, at the matching song.",
 		"args": [
 			{ "name": "timing", "type": "string", "description": "When", "optional": true,
 			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
 			{ "name": "origin", "type": "string", "description": "Trigger type", "optional": true,
 			  "contents": ["Manual", "Auto"], "default": "Manual",
-			  "help": "Use Auto for weather or sensor automations. Auto requests respect the anti-flap hold time." }
+			  "help": "Use Auto when Home Assistant or another automation sends this." },
+			{ "name": "elements", "type": "string", "description": "Elements", "optional": true, "default": "All",
+			  "help": "All, or a comma-separated list of element names set up on the B-Mode page (e.g. Projector, Mega Tree)." }
 		]
 	},
 	{
 		"name": "B-Mode - Return to A-Mode",
 		"script": "return.sh",
-		"description": "Switch back from the B-Mode playlist to the normal A-Mode playlist at the matching song.",
+		"description": "Bring elements back (all by default) and switch to the matching playlist at the matching song.",
 		"args": [
 			{ "name": "timing", "type": "string", "description": "When", "optional": true,
 			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
 			{ "name": "origin", "type": "string", "description": "Trigger type", "optional": true,
-			  "contents": ["Manual", "Auto"], "default": "Manual" }
+			  "contents": ["Manual", "Auto"], "default": "Manual" },
+			{ "name": "elements", "type": "string", "description": "Elements", "optional": true, "default": "All" }
 		]
 	},
 	{
 		"name": "B-Mode - Toggle",
 		"script": "toggle.sh",
-		"description": "Enter B-Mode, or return to A-Mode if already in B-Mode. Handy for a single GPIO button.",
+		"description": "Enter B-Mode (all elements out), or return to A-Mode if any element is out. Handy for a single GPIO button.",
 		"args": [
 			{ "name": "timing", "type": "string", "description": "When", "optional": true,
 			  "contents": ["Default", "End of song", "Now"], "default": "Default" }
@@ -36,5 +39,15 @@
 		"script": "cancel.sh",
 		"description": "Cancel a mode change that is pending but has not happened yet.",
 		"args": []
+	},
+	{
+		"name": "B-Mode - Answer",
+		"script": "answer.sh",
+		"description": "Answer a B-Mode question (sent by the Home Assistant notification buttons).",
+		"args": [
+			{ "name": "question", "type": "string", "description": "Question ID", "optional": false },
+			{ "name": "answer", "type": "string", "description": "Answer", "optional": false,
+			  "contents": ["Yes", "No"], "default": "No" }
+		]
 	}
 ]

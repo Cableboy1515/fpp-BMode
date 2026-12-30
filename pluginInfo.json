@@ -1,23 +1,67 @@
 {
 	"repoName": "fpp-BMode",
-	"name": "B-Mode",
+	"name": "B-Mode: Condition-Based Playlist Switching",
 	"author": "Chris Dewald (Cableboy1515)",
-	"description": "Theme-park-style B-Mode for your show: switch on demand to an alternate playlist, for example a weather version without the projector, or a version that covers for a failed element. It switches at the end of the current song (or immediately, with optional audio and light fades) and lands on the matching song. It can run Command Presets to turn elements off and back on, and it switches back by hand or automatically. Trigger it from a button, the scheduler or Home Assistant. Runs on this player only.",
+	"description": "Keep the show going when the weather turns or a key element fails. Switches to a backup playlist at the matching song, by forecast, device check, button or Home Assistant, then switches back automatically or by hand.",
 	"homeURL": "https://github.com/Cableboy1515/fpp-BMode",
 	"srcURL": "https://github.com/Cableboy1515/fpp-BMode.git",
 	"bugURL": "https://github.com/Cableboy1515/fpp-BMode/issues",
+	"iconURL": "https://raw.githubusercontent.com/Cableboy1515/fpp-BMode/master/icon.png",
 	"allowUpdates": 1,
 	"releaseNotesStyle": "gitHistory",
 	"privacy": {
-		"summary": "Changes which playlist your show plays when you or an automation ask it to. Runs on this player only and sends nothing anywhere.",
-		"sends": [],
-		"collects": [],
+		"summary": "Optional: sends your approximate location to weather services, status checks to devices you list, and alerts to your MQTT broker or email. All off until you turn them on.",
+		"sends": [
+			{
+				"to": "api.open-meteo.com",
+				"what": "this player's approximate location",
+				"why": "to get the wind, rain and snow forecast for show nights",
+				"alwaysOn": false
+			},
+			{
+				"to": "api.weather.gov",
+				"what": "this player's approximate location",
+				"why": "to check for weather alerts (US only)",
+				"alwaysOn": false
+			},
+			{
+				"to": "http://the devices you list",
+				"what": "ping, port and web status checks",
+				"why": "to notice when a controller or device goes offline",
+				"alwaysOn": false
+			},
+			{
+				"to": "your MQTT broker",
+				"what": "B-Mode status, alerts and questions",
+				"why": "so Home Assistant can show them and notify your phone",
+				"alwaysOn": false
+			},
+			{
+				"to": "your email server",
+				"what": "B-Mode alerts and questions",
+				"why": "to email you when a condition needs attention",
+				"alwaysOn": false
+			}
+		],
+		"collects": [
+			{
+				"what": "a log of mode changes, alerts and your answers",
+				"about": "operator",
+				"keptDays": 90,
+				"canDelete": true,
+				"where": "plugindata/fpp-BMode/history.jsonl"
+			}
+		],
 		"sensors": [],
 		"remoteAccess": "none",
 		"systemChanges": [
 			{
+				"kind": "service",
+				"what": "runs a small background checker while fppd runs, only once you add conditions"
+			},
+			{
 				"kind": "core-settings",
-				"what": "adds a helper playlist (_BMode_Handoff), removed on uninstall; immediate switches with fades briefly lower and restore the volume"
+				"what": "adds a helper playlist (_BMode_Handoff), removed on uninstall; immediate changes with fades briefly lower and restore the volume"
 			}
 		],
 		"closedCode": false,

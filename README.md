@@ -1,101 +1,118 @@
-# fpp-BMode: B-Mode for Falcon Player
+# B-Mode: Condition-Based Playlist Switching (fpp-BMode)
 
-Theme parks give their big attractions a **B-Mode**: an alternate show that runs
-when a major element fails or the weather turns, so the show goes on. This
-plugin does the same for your light show. Each **A-Mode** playlist (your normal
-show) gets a paired **B-Mode** playlist, such as a version that uses flood
-lights instead of the projector. On demand, the show switches over at the
-matching song, turns elements off and back on, and returns to A-Mode by hand or
-automatically.
+Theme parks give their big attractions a **B-Mode**: a backup version of the
+show that runs when a key effect fails or the weather turns, so the show goes
+on. This Falcon Player plugin does the same for your light show.
+
+- **Elements** are the parts of your display that may need to sit out, such as
+  *Projector* or *Mega Tree*.
+- **Conditions** take elements out. Examples: gusts of 30 mph or more in the
+  forecast, more than 2 in of snow, the projector's Raspberry Pi going offline,
+  an FPP output controller that stops answering, a button press, or Home
+  Assistant.
+- **Shows** pair your normal **A-Mode** playlist with any number of **B-Mode**
+  playlists, each marked with the elements it leaves out. B-Mode plays the
+  playlist that leaves out everything currently out, dropping as little else
+  as possible. It switches at the **matching song**, so song B in the A-Mode
+  playlist hands over to song B in the B-Mode playlist. Anything no playlist
+  covers is masked by the element's off presets.
+
+| Example | Leaves out |
+|---|---|
+| Christmas (A-Mode) | nothing |
+| Christmas – No Projector | Projector |
+| Christmas – No Tree | Mega Tree |
+| Christmas – Safe | Projector, Mega Tree |
+
+With snow in the forecast, B-Mode plays *No Projector*. Add high wind and it
+plays *Safe*. When the snow clears it moves to *No Tree*. When everything has
+cleared, it returns to A-Mode, always at a song boundary.
 
 ## Features
 
-* **Switches at the end of the current song** (default), or **immediately**,
-  with an optional audio fade-out and fade to black.
-* **Match modes:**
-  * *by song*: matches on the audio file, so the projector `.fseq` and the
-    flood `.fseq` pair up because they play the same MP3
-  * *by position*
-  * *by song, then position*
+- **Matching songs:** by song (the audio file, so a projector `.fseq` and a
+  flood `.fseq` pair up through the same MP3), by position, or by song then
+  position. Pauses, disabled entries, repeats and shuffle are all handled.
+- **Timing:** at the end of the current song (default), or immediately with
+  optional audio and light fades. Light fades need the fpp-brightness plugin.
+- **Condition types:**
+  - Forecast wind gusts, sustained wind, chance of rain or snowfall during the
+    show window (Open-Meteo)
+  - NWS alerts (US)
+  - FPP's own "Cannot Ping … Channel Data Target" warnings for E1.31, DDP and
+    Art-Net controllers
+  - Ping, TCP port and web checks for any device, such as a projector Pi
+  - Remote FPP player and WLED checks
+  - Any FPP warning text
+- **Per condition:**
+  - Which elements it takes out
+  - *Ask me*, *Switch automatically, then notify*, or *Notify only*
+  - What happens with no answer: nothing by default, or switch anyway if you
+    tick that option
+  - Entry and exit thresholds, so a reading hovering around the limit doesn't
+    keep flipping the mode
+  - How long it must stay clear before returning
+  - When it clears: return automatically, ask first, or stay in B-Mode
+- **Show window:** conditions are checked only from a set lead time (3 hours by
+  default) before a scheduled show until it ends. The forecast covers the
+  whole window, so a stormy night can start in B-Mode with no switch mid-show.
+- **Notifications:**
+  - **Home Assistant**, through FPP's MQTT connection. B-Mode sensors appear
+    automatically, and a blueprint (`ha/bmode_notifications.yaml`) sends phone
+    notifications with Enter B-Mode / Ignore buttons.
+  - **Email**, through FPP's own Email settings.
+- **Manual control always wins.** A manual return holds until the condition
+  clears and trips again. You can also take out or bring back single elements
+  from the page, a GPIO button or Home Assistant.
+- **Dry run:** watch what would happen for a few nights before letting it act.
+- **History, test buttons, schedule-end enforcement, and recovery after an
+  fppd restart** (overlay states are re-applied).
 
-  If the current song isn't in the other playlist, the plugin uses the next
-  song that is. It skips pauses and disabled entries, picks the nearest copy
-  when a song appears twice, and wraps when the playlist repeats. Shuffled
-  playlists start at a random item.
-* **Entering B-Mode / returning to A-Mode actions:** any FPP Command Presets, run in order. Use
-  them for overlay masks, GPIO relays, smart plugs (MQTT or URL), port power and
-  so on. See the page's Help section for which one fits your wiring.
-* **Switching back:** manual, automatic or either, with a minimum hold time so
-  gusty conditions don't flip back and forth. An automatic *Enter B-Mode* request
-  during the hold cancels a queued automatic return.
-* **Stays in B-Mode for the next show** (optional). If the scheduler starts an
-  A-Mode playlist while you're in B-Mode, its B-Mode playlist plays instead.
-* **Enforces the schedule's end time.** A playlist started this way is "manual",
-  so FPP's scheduler would no longer stop it. The plugin records the original
-  end time and stop type (graceful, hard or after loop) and stops the show
-  itself.
-* **Survives restarts.** If fppd restarts mid-fade, the volume and brightness
-  are restored. If it restarts in B-Mode, the *entering B-Mode* presets run
-  again, because FPP resets overlay states on restart.
-
-## Triggers
-
-The plugin adds four FPP Commands, which work anywhere FPP runs commands (GPIO
-inputs, the scheduler, playlists, the API, MQTT):
+## FPP Commands
 
 | Command | Args |
 |---|---|
-| `B-Mode - Enter B-Mode` | timing `Default` / `End of song` / `Now`, origin `Manual` / `Auto` |
+| `B-Mode - Enter B-Mode` | timing (`Default` / `End of song` / `Now`), origin (`Manual` / `Auto`), elements (`All` or comma list) |
 | `B-Mode - Return to A-Mode` | same |
-| `B-Mode - Toggle` | timing (good for a single button) |
+| `B-Mode - Toggle` | timing |
 | `B-Mode - Cancel` | none |
+| `B-Mode - Answer` | question id, `Yes` / `No` (used by the HA blueprint) |
 
 From Home Assistant, publish to `falcon/player/<hostname>/set/command`:
 
 ```json
-{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto"]}
+{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "Mega Tree"]}
 ```
 
 ## How the end-of-song switch works
 
-```
-request ─▶ swap.py works out the target row in the B-Mode playlist
-          ─▶ writes helper playlist "_BMode_Handoff":
-                [Trigger Command Preset …] + [Start Playlist At Item B,row]
-          ─▶ FPP command: Insert Playlist After Current (_BMode_Handoff)
+An end-of-song change writes a helper playlist, `_BMode_Handoff`, containing
+the element presets followed by *Start Playlist At Item* for the target. It
+hands this to FPP's *Insert Playlist After Current*, so FPP itself changes
+playlists exactly at the song boundary. FPP defers a playlist start issued from
+a command entry until the transition completes, then unwinds every playlist
+level. Cancelling rewrites the helper as a zero-length pause.
 
-current song ends ─▶ fppd runs the helper: presets, then starts B at the row
-                     (fppd defers a start issued from a command entry until the
-                      transition completes, then unwinds every playlist level)
-```
+A playlist started this way is no longer under the scheduler, so B-Mode records
+the schedule's end time and stop type and enforces them itself.
 
-FPP makes the switch itself, exactly at the boundary. The plugin doesn't poll or
-time anything, so no audio is clipped. Cancelling rewrites the helper to a
-zero-length pause, and the original playlist carries on, still under the
-scheduler.
+## Requirements and privacy
 
-An immediate switch with fades works like this: lower `Volume Set` in steps
-while sending `Brightness Fade` (fpp-brightness), run the presets, call
-`Start Playlist At Item`, then restore the volume and brightness, or fade them
-back in.
+- FPP 10.x (`master`) or FPP 9.x (`fpp9` branch; restart fppd after install).
+- Python 3 standard library only.
+- Weather is off until you turn it on. It then sends this player's approximate
+  location (FPP's Latitude/Longitude settings) to `api.open-meteo.com`, and to
+  `api.weather.gov` for NWS alerts. Notifications go only to your own MQTT
+  broker and email server. The history is kept on the player for 90 days and
+  can be cleared from the page.
 
-## Requirements
+Files:
 
-* FPP 10.x (`master` branch). FPP 9.x uses the `fpp9` branch and needs an
-  fppd restart after install before its commands appear.
-* **Optional:** the fpp-brightness plugin, for fading the lights.
-* Python 3 standard library only. Nothing else to install.
-
-## Notes
-
-* Leave `_BMode_Handoff` alone. It's rewritten on every switch and
-  removed on uninstall.
-* *Start Playlist At Item* can only target top-level rows. Songs inside a
-  sub-playlist of the *target* playlist count as not present for matching.
-  The playlist you switch *from* can use sub-playlists freely.
-* Log: `logs/plugin-fpp-BMode.log`. Settings:
-  `config/plugin.fpp-BMode.json`. State:
-  `plugindata/fpp-BMode/state.json`.
+| What | Where |
+|---|---|
+| Settings | `config/plugin.fpp-BMode.json` |
+| State and history | `plugindata/fpp-BMode/` |
+| Log | `logs/plugin-fpp-BMode.log` |
 
 ## License
 

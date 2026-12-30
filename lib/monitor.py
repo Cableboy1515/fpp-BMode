@@ -1,0 +1,414 @@
+"""fpp-BMode condition monitor.
+
+A small background process, started when fppd starts (and re-started by
+callbacks or the page if needed). It does real work only inside the show
+window - from `leadHours` before a scheduled show until it ends - and
+otherwise sleeps. Each pass:
+
+  1. runs the checks (outside the lock; they may take a few seconds),
+  2. under the lock, advances each rule's state machine (trip / clear with
+     hysteresis and a clear delay), asks, notifies or acts, times out
+     unanswered questions, and reconciles the show.
+
+Weather comes from Open-Meteo (no key) and optionally NWS alerts (US); the
+location is FPP's own Latitude/Longitude settings. Nothing is fetched while
+weather is turned off.
+"""
+
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import common as C
+import swapcore as core
+from common import log, note, NETERR
+import notify
+import swap
+
+UA = "(fpp-BMode plugin, https://github.com/Cableboy1515/fpp-BMode)"
+OPEN_METEO = os.environ.get("BMODE_OPEN_METEO", "https://api.open-meteo.com/v1/forecast")
+NWS = os.environ.get("BMODE_NWS", "https://api.weather.gov")
+DEVICE_FAILS_TO_TRIP = 3
+_weather = {"t": 0, "data": None, "alerts": None, "err": None}
+_stop = False
+
+
+# --------------------------------------------------------------------------
+# Show window
+# --------------------------------------------------------------------------
+def show_playlists(cfg):
+    out = set()
+    for sh in cfg["shows"]:
+        out.add(sh["aMode"])
+        out.update(b["playlist"] for b in sh["bModes"])
+    return out
+
+
+def compute_window(cfg, info, s):
+    """(start, end) of the current or next show window, or None."""
+    now = C.NOW()
+    lead = cfg["leadHours"] * 3600
+    if info["playing"] and core.find_show(cfg["shows"], info["playlist"])[0]:
+        end = info["endTime"] if info["scheduled"] and info["endTime"] else \
+            ((s.get("schedEnd") or {}).get("time") or now + 3 * 3600)
+        return (now, max(end, now + 600))
+    try:
+        sched = (C.get_json("/api/fppd/schedule") or {}).get("schedule", {})
+    except NETERR:
+        return None
+    names = show_playlists(cfg)
+    best = None
+    for it in sched.get("items") or []:
+        args = it.get("args") or []
+        if it.get("command") not in ("Start Playlist", None) or not args or args[0] not in names:
+            continue
+        st, en = int(it.get("startTime") or 0), int(it.get("endTime") or 0)
+        if st - lead <= now < en and (best is None or st < best[0]):
+            best = (st, en)
+    if best:
+        return (max(now, best[0]), best[1])
+    return None
+
+
+# --------------------------------------------------------------------------
+# Checks: each returns (condition_true or None if unknown, value, error)
+# --------------------------------------------------------------------------
+def _get(url, timeout=5, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.read().decode("utf-8", "replace")
+
+
+def check_device(rule, info):
+    t, p = rule["type"], rule["params"]
+    try:
+        if t == "output_down":
+            hits = [w for w in info["warnings"] if w.lower().startswith("cannot ping")
+                    and p["text"].lower() in w.lower()]
+            return bool(hits), (hits[0] if hits else "reachable"), None
+        if t == "warning_text":
+            hits = [w for w in info["warnings"] if p["text"].lower() in w.lower()]
+            return bool(hits), (hits[0] if hits else "no matching warning"), None
+        if t == "ping":
+            r = subprocess.run(["ping", "-c", "1", "-W", "2", p["host"]], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+            return r.returncode != 0, ("no reply" if r.returncode else "replied"), None
+        if t == "tcp":
+            try:
+                socket.create_connection((p["host"], p["port"]), timeout=3).close()
+                return False, "port open", None
+            except OSError as e:
+                return True, "port closed (%s)" % e.__class__.__name__, None
+        if t == "http":
+            try:
+                code, body = _get(p["url"])
+            except urllib.error.HTTPError as e:
+                code, body = e.code, ""
+            except (urllib.error.URLError, OSError) as e:
+                return True, "no response (%s)" % getattr(e, "reason", e), None
+            ok = code == p["expectStatus"] and (not p["expectText"] or p["expectText"] in body)
+            return not ok, "HTTP %d%s" % (code, "" if ok or not p["expectText"] else ", text missing"), None
+        if t == "fpp_remote":
+            try:
+                _, body = _get("http://%s/api/fppd/status" % p["host"])
+                st = json.loads(body)
+                ok = isinstance(st, dict) and "status_name" in st and st.get("fppd", "running") != "Not Running"
+                return not ok, (st.get("status_name") if ok else "fppd not running"), None
+            except (urllib.error.URLError, OSError, ValueError):
+                return True, "unreachable", None
+        if t == "wled":
+            try:
+                _, body = _get("http://%s/json/info" % p["host"])
+                ok = "ver" in json.loads(body)
+                return not ok, ("online" if ok else "not WLED"), None
+            except (urllib.error.URLError, OSError, ValueError):
+                return True, "unreachable", None
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, None, str(e)
+    return None, None, "unknown rule type"
+
+
+def location():
+    lat, lon = C.get_setting("Latitude", ""), C.get_setting("Longitude", "")
+    try:
+        return round(float(lat), 3), round(float(lon), 3)
+    except ValueError:
+        return None
+
+
+def fetch_weather(cfg, force=False):
+    if not force and _weather["data"] is not None and C.NOW() - _weather["t"] < cfg["weatherMinutes"] * 60:
+        return
+    loc = location()
+    if not loc:
+        _weather.update(t=C.NOW(), data=None, alerts=None,
+                        err="Set this player's latitude/longitude in FPP's settings")
+        return
+    q = urllib.parse.urlencode({
+        "latitude": loc[0], "longitude": loc[1],
+        "hourly": "wind_speed_10m,wind_gusts_10m,precipitation_probability,snowfall",
+        "wind_speed_unit": "mph", "precipitation_unit": "inch", "timeformat": "unixtime",
+        "forecast_days": 2})
+    try:
+        _, body = _get(OPEN_METEO + "?" + q, timeout=10, headers={"User-Agent": UA})
+        _weather["data"] = json.loads(body).get("hourly") or {}
+        _weather["err"] = None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        _weather["err"] = "Open-Meteo: %s" % getattr(e, "reason", e)
+    if any(r["type"] == "nws_alert" and r["enabled"] for r in cfg["rules"]):
+        try:
+            _, body = _get("%s/alerts/active?point=%s,%s" % (NWS, loc[0], loc[1]), timeout=10,
+                           headers={"User-Agent": UA, "Accept": "application/geo+json"})
+            _weather["alerts"] = [f.get("properties", {}).get("event", "")
+                                  for f in json.loads(body).get("features") or []]
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            _weather["err"] = "NWS: %s" % getattr(e, "reason", e)
+    _weather["t"] = C.NOW()
+
+
+def check_weather(rule, window):
+    t, p = rule["type"], rule["params"]
+    if t == "nws_alert":
+        if _weather["alerts"] is None:
+            return None, None, _weather["err"] or "no alert data"
+        want = [e.lower() for e in p["events"]]
+        hits = [a for a in _weather["alerts"] if a.lower() in want]
+        return bool(hits), (", ".join(hits) if hits else "none"), None
+    h = _weather["data"]
+    if not h:
+        return None, None, _weather["err"] or "no forecast data"
+    series = {"wind_gust": "wind_gusts_10m", "wind_speed": "wind_speed_10m",
+              "rain_chance": "precipitation_probability", "snowfall": "snowfall"}[t]
+    vals = core.window_values(h.get("time"), h.get(series), window[0], window[1])
+    if not vals:
+        return None, None, "forecast does not cover the show window"
+    v = round(sum(vals), 2) if t == "snowfall" else max(vals)
+    return v, v, None       # numeric: the caller applies hysteresis
+
+
+def run_check(rule, info, window):
+    kind = core.RULE_TYPES[rule["type"]][0]
+    if kind == "weather":
+        return check_weather(rule, window)
+    return check_device(rule, info)
+
+
+# --------------------------------------------------------------------------
+# Rule state machine
+# --------------------------------------------------------------------------
+UNITS = {"wind_gust": " mph gusts", "wind_speed": " mph wind", "rain_chance": "% rain chance",
+         "snowfall": " in of snow"}
+
+
+def rule_elements(cfg, rule):
+    return rule["elements"] or swap.all_element_ids(cfg)
+
+
+def describe(cfg, rule, value):
+    v = ("%s%s" % (value, UNITS.get(rule["type"], ""))) if value is not None else ""
+    return "%s%s" % (rule["name"], " (%s)" % v if v else "")
+
+
+def ask(cfg, s, rule, kind, text, info):
+    qid = secrets.token_hex(3)
+    s["questions"][qid] = {"rule": rule["id"], "kind": kind, "elements": rule_elements(cfg, rule),
+                           "label": rule["name"], "text": text, "asked": int(C.NOW()),
+                           "timeout": int(C.NOW()) + rule["askTimeoutMin"] * 60}
+    yes = "Enter B-Mode" if kind == "enter" else "Return to A-Mode"
+    notify.send(cfg, "B-Mode: " + rule["name"], text,
+                {"id": qid, "kind": kind, "yes": yes, "no": "Ignore" if kind == "enter" else "Stay"}, info=info)
+    C.history("question", text, question=qid)
+    return qid
+
+
+def step_rule(cfg, s, rule, cond, value, err, info, changes):
+    rs = s["rules"].setdefault(rule["id"], {})
+    rs.update(lastCheck=int(C.NOW()), value=value, error=err)
+    if cond is None and rule["type"] not in core.NUMERIC_RULES:
+        return
+    tripped = bool(rs.get("tripped"))
+    if rule["type"] in core.NUMERIC_RULES:
+        cond = core.numeric_trip(value, rule["params"]["enter"], rule["params"]["exit"], tripped)
+    elif core.RULE_TYPES[rule["type"]][0] == "device":  # debounce a few failed checks
+        if cond:
+            rs["fails"] = rs.get("fails", 0) + 1
+            cond = tripped or rs["fails"] >= DEVICE_FAILS_TO_TRIP
+        else:
+            rs["fails"] = 0
+    sid = "rule:" + rule["id"]
+    els = rule_elements(cfg, rule)
+    names = ", ".join(swap.element_names(cfg, els))
+    if cond and not tripped:
+        rs.update(tripped=True, since=int(C.NOW()), clearSince=None, ack=False, stayAcked=False)
+        what = describe(cfg, rule, value)
+        if cfg["dryRun"]:
+            msg = "%s. Would take out: %s (dry run, nothing changed)." % (what, names)
+            note(s, msg, "dryrun")
+            notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
+            rs["ack"] = True
+        elif rule["action"] == "notify":
+            msg = "%s. Affects: %s. B-Mode was not changed." % (what, names)
+            note(s, msg, "condition")
+            notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
+            rs["ack"] = True
+        elif rule["action"] == "ask":
+            ask(cfg, s, rule, "enter", "%s. Enter B-Mode (%s out)?" % (what, names), info)
+            note(s, "Asked: enter B-Mode for '%s'?" % rule["name"], "condition")
+        else:
+            add_source = swap.add_source
+            add_source(s, sid, els, rule["name"], True)
+            C.history("condition", "%s: entering B-Mode automatically" % what)
+            changes.append(" because of %s" % what)
+    elif tripped and cond:
+        rs["clearSince"] = None
+    elif tripped and not cond:
+        if not rs.get("clearSince"):
+            rs["clearSince"] = int(C.NOW())
+        if C.NOW() - rs["clearSince"] >= rule["clearMinutes"] * 60:
+            rs.update(tripped=False, ack=False, clearSince=None, fails=0)
+            for qid in [k for k, q in s["questions"].items() if q["rule"] == rule["id"] and q["kind"] == "enter"]:
+                s["questions"].pop(qid)
+            if sid in s["sources"]:
+                if rule["onClear"] == "auto":
+                    s["sources"].pop(sid)
+                    C.history("condition", "'%s' cleared: returning automatically" % rule["name"])
+                    changes.append(" now that '%s' has cleared" % rule["name"])
+                elif rule["onClear"] == "ask":
+                    ask(cfg, s, rule, "return", "'%s' has cleared. Return to A-Mode?" % rule["name"], info)
+                else:
+                    msg = "'%s' has cleared. Staying in B-Mode until you return it." % rule["name"]
+                    note(s, msg, "condition")
+                    notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
+            elif rule["action"] == "notify" or cfg["dryRun"]:
+                msg = "'%s' has cleared." % rule["name"]
+                note(s, msg, "condition")
+                notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
+
+
+def expire_questions(cfg, s, info, changes):
+    rules = {r["id"]: r for r in cfg["rules"]}
+    for qid, q in list(s["questions"].items()):
+        if C.NOW() < q["timeout"]:
+            continue
+        s["questions"].pop(qid)
+        r = rules.get(q["rule"])
+        if q["kind"] == "enter" and r and r["askAutoSwitch"]:
+            swap.add_source(s, "rule:" + q["rule"], q["elements"], q["label"], True)
+            C.history("question", "No answer about '%s': entering B-Mode as set" % q["label"])
+            changes.append(" (no answer about '%s')" % q["label"])
+        else:
+            s["rules"].setdefault(q["rule"], {})["ack"] = True
+            note(s, "No answer about '%s': left as is" % q["label"], "question")
+
+
+def drop_orphans(cfg, s, changes):
+    live = {r["id"] for r in cfg["rules"] if r["enabled"]}
+    for k in list(s["sources"]):
+        if k.startswith("rule:") and k[5:] not in live:
+            s["sources"].pop(k)
+            changes.append(" (rule removed or disabled)")
+    for rid in list(s["rules"]):
+        if rid not in live:
+            s["rules"].pop(rid)
+    for qid, q in list(s["questions"].items()):
+        if q["rule"] not in live:
+            s["questions"].pop(qid)
+
+
+def tick(cfg, info, window):
+    results = {}
+    active = [r for r in cfg["rules"] if r["enabled"]]
+    if window:
+        if cfg["weatherEnabled"] and any(core.RULE_TYPES[r["type"]][0] == "weather" for r in active):
+            fetch_weather(cfg)
+        for r in active:
+            if core.RULE_TYPES[r["type"]][0] == "weather" and not cfg["weatherEnabled"]:
+                results[r["id"]] = (None, None, "weather is turned off")
+                continue
+            results[r["id"]] = run_check(r, info, window)
+    with C.Lock():
+        s = C.load_state()
+        changes = []
+        drop_orphans(cfg, s, changes)
+        for r in active:
+            if r["id"] in results:
+                step_rule(cfg, s, r, *results[r["id"]], info, changes)
+        expire_questions(cfg, s, info, changes)
+        s["window"] = list(window) if window else None
+        s["monitorBeat"] = int(C.NOW())
+        if changes:
+            swap.reconcile(cfg, s, info, None, changes[0])
+        swap.finish(cfg, s, info)
+
+
+def run():
+    global _stop
+    fd = C.try_singleton("monitor")
+    if fd is None:
+        return
+    with open(C.PID_FILE, "w") as fh:
+        fh.write(str(os.getpid()))
+    C.own(C.PID_FILE)
+
+    def stop(*_):
+        global _stop
+        _stop = True
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log.info("Condition monitor started")
+    try:
+        while not _stop:
+            cfg = C.load_config()
+            if not cfg["rules"]:
+                log.info("No rules configured; monitor exiting")
+                break
+            try:
+                info = C.status_info(C.get_status())
+                s = C.load_state()
+                window = compute_window(cfg, info, s)
+                tick(cfg, info, window)
+                wait = cfg["checkSeconds"] if window else 60
+            except (NETERR + (TimeoutError,)) as e:
+                log.warning("Monitor pass failed: %s", e)
+                wait = 30
+            if os.environ.get("BMODE_MONITOR_ONCE"):
+                break
+            end = time.monotonic() + wait
+            while not _stop and time.monotonic() < end:
+                C.SLEEP(min(1, end - time.monotonic()))
+    finally:
+        log.info("Condition monitor stopped")
+        try:
+            os.unlink(C.PID_FILE)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def check_once(rule_id):
+    """For the page's Test button: run one rule's check now, change nothing."""
+    cfg = C.load_config()
+    rule = next((r for r in cfg["rules"] if r["id"] == rule_id), None)
+    if not rule:
+        return {"error": "No such rule (save first?)"}
+    info = C.status_info(C.get_status())
+    window = compute_window(cfg, info, C.load_state())
+    if core.RULE_TYPES[rule["type"]][0] == "weather":
+        if not cfg["weatherEnabled"]:
+            return {"error": "Weather is turned off"}
+        if not window:
+            window = (C.NOW(), C.NOW() + 4 * 3600)
+        fetch_weather(cfg, force=True)
+    cond, value, err = run_check(rule, info, window)
+    if rule["type"] in core.NUMERIC_RULES and value is not None:
+        cond = value >= rule["params"]["enter"]
+    return {"rule": rule["name"], "triggered": cond, "value": value, "error": err,
+            "window": [int(window[0]), int(window[1])] if window else None}

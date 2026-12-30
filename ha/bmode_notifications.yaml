@@ -1,0 +1,81 @@
+blueprint:
+  name: B-Mode notifications (Falcon Player)
+  description: >-
+    Sends fpp-BMode alerts from Falcon Player to a phone with the Home Assistant
+    Companion app. Questions ("High wind forecast. Enter B-Mode?") arrive with
+    buttons; tapping one sends the answer back to FPP over MQTT. Needs FPP's
+    MQTT connection set up and "Home Assistant" ticked under B-Mode >
+    Notifications.
+  domain: automation
+  source_url: https://github.com/Cableboy1515/fpp-BMode/blob/master/ha/bmode_notifications.yaml
+  input:
+    notify_service:
+      name: Notify service
+      description: >-
+        The Companion app notify service, without "notify.", for example
+        mobile_app_your_iphone.
+      selector:
+        text:
+    notify_topic:
+      name: B-Mode notify topic
+      description: >-
+        Change only if FPP uses an MQTT prefix (then put it in front, e.g.
+        home/falcon/player/+/plugin/fpp-BMode/notify).
+      default: falcon/player/+/plugin/fpp-BMode/notify
+      selector:
+        text:
+
+mode: queued
+max: 20
+
+variables:
+  notify_service: !input notify_service
+
+trigger:
+  - platform: mqtt
+    topic: !input notify_topic
+    id: notify
+  - platform: event
+    event_type: mobile_app_notification_action
+    id: answer
+
+condition:
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'notify' or
+         (trigger.event.data.action | default('')).startswith('BMODE|') }}
+
+action:
+  - choose:
+      - conditions: "{{ trigger.id == 'notify' and trigger.payload_json.question is not none }}"
+        sequence:
+          - service: "notify.{{ notify_service }}"
+            data:
+              title: "{{ trigger.payload_json.title }}"
+              message: "{{ trigger.payload_json.message }}"
+              data:
+                tag: "bmode-{{ trigger.payload_json.question.id }}"
+                push:
+                  interruption-level: time-sensitive
+                actions:
+                  - action: "BMODE|Yes|{{ trigger.payload_json.question.id }}|{{ trigger.payload_json.command_topic }}"
+                    title: "{{ trigger.payload_json.question.yes }}"
+                  - action: "BMODE|No|{{ trigger.payload_json.question.id }}|{{ trigger.payload_json.command_topic }}"
+                    title: "{{ trigger.payload_json.question.no }}"
+      - conditions: "{{ trigger.id == 'notify' }}"
+        sequence:
+          - service: "notify.{{ notify_service }}"
+            data:
+              title: "{{ trigger.payload_json.title }}"
+              message: "{{ trigger.payload_json.message }}"
+              data:
+                tag: bmode
+      - conditions: "{{ trigger.id == 'answer' }}"
+        sequence:
+          - variables:
+              parts: "{{ trigger.event.data.action.split('|') }}"
+          - service: mqtt.publish
+            data:
+              topic: "{{ parts[3] }}"
+              payload: >-
+                {{ {'command': 'B-Mode - Answer', 'args': [parts[2], parts[1]]} | tojson }}

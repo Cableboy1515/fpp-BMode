@@ -8,6 +8,7 @@ Terminology
            as current_playlist.index.
 """
 
+import json
 import os
 import re
 
@@ -181,67 +182,234 @@ def resolve_target(a_merged, a_raw, loaded_index, b_raw, mode="song", repeat=Tru
     return out(top, "top") if top else {"row": None, "how": "empty", "name": ""}
 
 
-def find_pair(pairs, playlist_name):
-    """(pair, role) where role is 'normal' or 'alternate', or (None, None)."""
-    for p in pairs or []:
-        if playlist_name and playlist_name == p.get("normal"):
-            return p, "normal"
-    for p in pairs or []:
-        if playlist_name and playlist_name == p.get("alternate"):
-            return p, "alternate"
+def find_show(shows, playlist_name):
+    """(show, variant) where variant is {"playlist", "omits"}; A-Mode has
+    omits == []. (None, None) if the playlist is not part of a show."""
+    if not playlist_name:
+        return None, None
+    for sh in shows or []:
+        if playlist_name == sh.get("aMode"):
+            return sh, {"playlist": sh["aMode"], "omits": []}
+        for b in sh.get("bModes") or []:
+            if playlist_name == b.get("playlist"):
+                return sh, b
     return None, None
 
 
+def choose_variant(show, required):
+    """Pick the playlist of `show` for the set of elements that must be out.
+
+    Prefer a playlist that leaves out every required element and the fewest
+    extra ones (so as much of the show as possible keeps running). If none
+    covers them all, take the one covering the most; the remainder is
+    returned as `masked` (their off-presets keep them dark)."""
+    required = set(required or [])
+    cands = [{"playlist": show["aMode"], "omits": []}] + list(show.get("bModes") or [])
+    full = [(len(c["omits"]), i, c) for i, c in enumerate(cands) if required <= set(c["omits"])]
+    if full:
+        c = min(full)[2]
+        return {"playlist": c["playlist"], "omits": list(c["omits"]), "masked": []}
+    best = max(cands, key=lambda c: (len(required & set(c["omits"])),
+                                     -len(set(c["omits"]) - required), -cands.index(c)))
+    return {"playlist": best["playlist"], "omits": list(best["omits"]),
+            "masked": sorted(required - set(best["omits"]))}
+
+
+def numeric_trip(value, enter, exit_, tripped):
+    """Hysteresis: trips at value >= enter, clears only below exit_."""
+    if value is None:
+        return tripped
+    if tripped:
+        return value >= exit_
+    return value >= enter
+
+
+def window_values(times, values, start, end):
+    """Values of hourly series whose hour overlaps [start, end] (epochs)."""
+    out = []
+    for t, v in zip(times or [], values or []):
+        if v is None:
+            continue
+        if t + 3600 > start and t <= end:
+            out.append(v)
+    return out
+
+
+RULE_TYPES = {
+    # type: (kind, label)
+    "wind_gust": ("weather", "Forecast wind gusts (mph)"),
+    "wind_speed": ("weather", "Forecast sustained wind (mph)"),
+    "rain_chance": ("weather", "Forecast chance of rain (%)"),
+    "snowfall": ("weather", "Forecast snowfall during the show (in)"),
+    "nws_alert": ("weather", "NWS alert in effect (US)"),
+    "output_down": ("device", "FPP output controller unreachable"),
+    "ping": ("device", "Device does not answer ping"),
+    "tcp": ("device", "Device port closed"),
+    "http": ("device", "Web check fails"),
+    "fpp_remote": ("device", "Remote FPP player offline"),
+    "wled": ("device", "WLED device offline"),
+    "warning_text": ("device", "FPP warning contains text"),
+}
+NUMERIC_RULES = ("wind_gust", "wind_speed", "rain_chance", "snowfall")
+NUMERIC_DEFAULTS = {"wind_gust": (30, 22), "wind_speed": (20, 15), "rain_chance": (70, 40),
+                    "snowfall": (2, 0.5)}
+
+
+def slug(text):
+    s = re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+    return s[:40] or "x"
+
+
+def _names(v, limit=10):
+    return [str(x).strip()[:128] for x in (v if isinstance(v, list) else []) if str(x).strip()][:limit]
+
+
+def _int(v, lo, hi, default):
+    try:
+        return max(lo, min(hi, int(float(v))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _num(v, lo, hi, default):
+    try:
+        return max(lo, min(hi, round(float(v), 2)))
+    except (TypeError, ValueError):
+        return default
+
+
 DEFAULT_CONFIG = {
-    "pairs": [],
+    "elements": [],
+    "shows": [],
+    "rules": [],
     "matchMode": "song",
     "noMatch": "top",
     "defaultTiming": "song",
-    "returnMode": "either",
-    "holdMinutes": 15,
     "fadeAudio": True,
     "fadeLights": False,
     "fadeOutSeconds": 2,
     "fadeIn": False,
     "fadeInSeconds": 2,
-    "stayAlternate": True,
+    "carryOver": True,
     "enforceScheduleEnd": True,
+    "leadHours": 3,
+    "checkSeconds": 15,
+    "weatherMinutes": 20,
+    "dryRun": False,
+    "weatherEnabled": False,
+    "notifyMqtt": True,
+    "notifyEmail": False,
+    "emailTo": "",
 }
 
 
+def normalize_rule(r, element_ids, used_ids):
+    if not isinstance(r, dict) or r.get("type") not in RULE_TYPES:
+        return None
+    t = r["type"]
+    p = r.get("params") if isinstance(r.get("params"), dict) else {}
+    params = {}
+    if t in NUMERIC_RULES:
+        d_enter, d_exit = NUMERIC_DEFAULTS[t]
+        hi = 100 if t == "rain_chance" else 200
+        params["enter"] = _num(p.get("enter"), 0, hi, d_enter)
+        params["exit"] = min(params["enter"], _num(p.get("exit"), 0, hi, d_exit))
+    elif t == "nws_alert":
+        params["events"] = _names(p.get("events"), 20) or ["High Wind Warning", "Wind Advisory"]
+    elif t in ("output_down", "warning_text"):
+        params["text"] = str(p.get("text") or "").strip()[:128]
+        if not params["text"]:
+            return None
+    elif t in ("ping", "fpp_remote", "wled", "tcp"):
+        host = str(p.get("host") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,253}", host):
+            return None
+        params["host"] = host
+        if t == "tcp":
+            params["port"] = _int(p.get("port"), 1, 65535, 80)
+    elif t == "http":
+        url = str(p.get("url") or "").strip()
+        if not re.match(r"^https?://[^\s]+$", url) or len(url) > 300:
+            return None
+        params["url"] = url
+        params["expectStatus"] = _int(p.get("expectStatus"), 100, 599, 200)
+        params["expectText"] = str(p.get("expectText") or "")[:128]
+    rid = slug(r.get("id") or r.get("name") or t)
+    while rid in used_ids:
+        rid += "-2"
+    used_ids.add(rid)
+    return {
+        "id": rid,
+        "name": (str(r.get("name") or RULE_TYPES[t][1]).strip() or RULE_TYPES[t][1])[:64],
+        "enabled": bool(r.get("enabled", True)),
+        "type": t,
+        "params": params,
+        "elements": [e for e in _names(r.get("elements"), 20) if e in element_ids],
+        "action": r.get("action") if r.get("action") in ("notify", "ask", "auto") else "ask",
+        "askTimeoutMin": _int(r.get("askTimeoutMin"), 1, 240, 15),
+        "askAutoSwitch": bool(r.get("askAutoSwitch", False)),
+        "clearMinutes": _int(r.get("clearMinutes"), 0, 240, 10),
+        "onClear": r.get("onClear") if r.get("onClear") in ("auto", "ask", "stay") else "auto",
+    }
+
+
 def normalize_config(cfg):
-    """Fill defaults and clamp values; never raises."""
-    c = dict(DEFAULT_CONFIG)
+    """Fill defaults, drop junk and clamp values; never raises."""
+    c = json.loads(json.dumps(DEFAULT_CONFIG))
     if isinstance(cfg, dict):
         c.update({k: v for k, v in cfg.items() if k in DEFAULT_CONFIG})
-    if c["matchMode"] not in MATCH_MODES:
-        c["matchMode"] = "song"
-    if c["noMatch"] not in ("top", "skip"):
-        c["noMatch"] = "top"
-    if c["defaultTiming"] not in ("song", "now"):
-        c["defaultTiming"] = "song"
-    if c["returnMode"] not in ("either", "manual", "auto"):
-        c["returnMode"] = "either"
-    for k, lo, hi in (("holdMinutes", 0, 240), ("fadeOutSeconds", 1, 10), ("fadeInSeconds", 1, 10)):
-        try:
-            c[k] = max(lo, min(hi, int(c[k])))
-        except (TypeError, ValueError):
+    for k, allowed in (("matchMode", MATCH_MODES), ("noMatch", ("top", "skip")),
+                       ("defaultTiming", ("song", "now"))):
+        if c[k] not in allowed:
             c[k] = DEFAULT_CONFIG[k]
-    for k in ("fadeAudio", "fadeLights", "fadeIn", "stayAlternate", "enforceScheduleEnd"):
+    for k, lo, hi in (("fadeOutSeconds", 1, 10), ("fadeInSeconds", 1, 10), ("leadHours", 0, 12),
+                      ("checkSeconds", 10, 300), ("weatherMinutes", 10, 120)):
+        c[k] = _int(c[k], lo, hi, DEFAULT_CONFIG[k])
+    for k in ("fadeAudio", "fadeLights", "fadeIn", "carryOver", "enforceScheduleEnd", "dryRun",
+              "weatherEnabled", "notifyMqtt", "notifyEmail"):
         c[k] = bool(c[k])
-    pairs = []
-    for p in c["pairs"] if isinstance(c["pairs"], list) else []:
-        if not isinstance(p, dict):
+    c["emailTo"] = str(c["emailTo"] or "").strip()[:200]
+    if c["emailTo"] and not re.fullmatch(r"[^\s,@]+@[^\s,@]+(\s*,\s*[^\s,@]+@[^\s,@]+)*", c["emailTo"]):
+        c["emailTo"] = ""
+
+    elements, ids = [], set()
+    for e in c["elements"] if isinstance(c["elements"], list) else []:
+        if not isinstance(e, dict) or not str(e.get("name") or "").strip():
             continue
-        n, a = str(p.get("normal") or "").strip(), str(p.get("alternate") or "").strip()
-        if not n or not a or n == a:
+        eid = slug(e.get("id") or e["name"])
+        while eid in ids:
+            eid += "-2"
+        ids.add(eid)
+        elements.append({"id": eid, "name": str(e["name"]).strip()[:48],
+                         "offPresets": _names(e.get("offPresets")), "onPresets": _names(e.get("onPresets"))})
+    c["elements"] = elements[:20]
+
+    shows, used = [], set()
+    for sh in c["shows"] if isinstance(c["shows"], list) else []:
+        if not isinstance(sh, dict):
             continue
-        pairs.append({
-            "normal": n, "alternate": a,
-            "switchPresets": [str(x) for x in (p.get("switchPresets") or []) if str(x).strip()][:10],
-            "returnPresets": [str(x) for x in (p.get("returnPresets") or []) if str(x).strip()][:10],
-        })
-    c["pairs"] = pairs[:20]
+        a = str(sh.get("aMode") or "").strip()[:128]
+        if not a or a in used:
+            continue
+        used.add(a)
+        bm = []
+        for b in sh.get("bModes") or []:
+            if not isinstance(b, dict):
+                continue
+            pl = str(b.get("playlist") or "").strip()[:128]
+            if not pl or pl in used:
+                continue
+            used.add(pl)
+            bm.append({"playlist": pl, "omits": [x for x in _names(b.get("omits"), 20) if x in ids]})
+        shows.append({"aMode": a, "bModes": bm[:10]})
+    c["shows"] = shows[:20]
+
+    rules, rids = [], set()
+    for r in c["rules"] if isinstance(c["rules"], list) else []:
+        nr = normalize_rule(r, ids, rids)
+        if nr:
+            rules.append(nr)
+    c["rules"] = rules[:30]
     return c
 
 
