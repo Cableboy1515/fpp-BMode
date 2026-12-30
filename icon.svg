@@ -32,7 +32,7 @@
 
   <rect width="512" height="512" fill="#000"/>
 
-  <g transform="translate(256,256) rotate(45) scale(1.08) translate(0,47)">
+  <g transform="translate(256,256) rotate(45) scale(1.3) translate(0,47)">
     <!-- soft glow, red on one side, green on the other -->
     <ellipse cx="-55" cy="10" rx="150" ry="210" fill="url(#glowR)"/>
     <ellipse cx="55" cy="10" rx="150" ry="210" fill="url(#glowG)"/>
@@ -60,5 +60,11 @@
     <use href="#glass" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="3"/>
     <!-- divider across the whole square, on top of everything: A and B -->
     <rect x="-5" y="-700" width="10" height="1400" fill="#ffd21a"/>
+  </g>
+
+  <!-- section letters -->
+  <g font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="104" fill="#ffffff" text-anchor="middle">
+    <text x="78" y="118">A</text>
+    <text x="436" y="474">B</text>
   </g>
 </svg>
