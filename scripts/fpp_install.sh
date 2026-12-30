@@ -1,7 +1,6 @@
 #!/bin/bash
 # fpp-BMode install. Safe to run repeatedly (Reinstall All / updates).
-# FPP 10: no restartFlag needed - with a callbacks script present the Plugin
-# Manager loads the plugin, and its commands, live (guidelines §2.8).
+# FPP 9 branch.
 set -e
 : "${FPPDIR:=/opt/fpp}"
 . "${FPPDIR}/scripts/common"
@@ -19,5 +18,9 @@ mkdir -p "$DATA"
 chown fpp:fpp "$DATA" "$LOG" 2>/dev/null || true
 chmod 0755 "$DATA"
 chmod 0755 "${PLUGIN_DIR}/callbacks.sh" "${PLUGIN_DIR}"/commands/*.sh "${PLUGIN_DIR}/lib/swap.py"
+
+# FPP 9 has no live plugin load: fppd only reads commands/descriptions.json
+# at startup, so ask the Plugin Manager to offer a restart.
+setSetting restartFlag 1
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') INFO installed" >> "$LOG"

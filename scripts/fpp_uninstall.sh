@@ -16,4 +16,8 @@ if [ "${FPP_PLUGIN_REINSTALL:-0}" != "1" ]; then
 	rm -rf "${MEDIADIR}/plugindata/fpp-BMode"
 	rm -f "${MEDIADIR}/config/plugin.fpp-BMode.json"
 fi
+# FPP 9 has no live plugin load: fppd only reads commands/descriptions.json
+# at startup, so ask the Plugin Manager to offer a restart.
+setSetting restartFlag 1
+
 exit 0
