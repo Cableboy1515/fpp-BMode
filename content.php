@@ -3,6 +3,14 @@
 // FPP's light/dark theme and works at phone width. All rendering of saved
 // names goes through textContent (never innerHTML).
 ?>
+<style>
+  #fppBM details > summary { list-style: none; cursor: pointer; }
+  #fppBM details > summary::-webkit-details-marker { display: none; }
+  #fppBM .fppBM-chev { transition: transform .15s ease; width: 1em; text-align: center; }
+  #fppBM details[open] > summary .fppBM-chev { transform: rotate(90deg); }
+  #fppBM details.fppBM-item > summary { padding: .5rem; }
+  #fppBM details.fppBM-item[open] > summary { border-bottom: var(--bs-border-width) solid var(--bs-border-color); }
+</style>
 <div id="fppBM" class="container-fluid px-0">
   <p class="text-body-secondary mb-3">
     <strong>B-Mode</strong> is what theme parks call the backup version of an attraction that runs when a key effect fails
@@ -41,14 +49,16 @@
   </div>
 
   <!-- ===== Elements ===== -->
-  <div class="card mb-3">
-    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h2 class="h5 mb-0">1. Elements</h2>
-      <div class="d-flex gap-2">
+  <details class="card mb-3" data-sec="elements" open>
+    <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> 1. Elements <span class="badge text-bg-secondary ms-1" id="fppBM_countElements"></span></h2>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_elements">Expand all</button>
+        <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_elements">Collapse all</button>
         <button type="button" class="btn btn-sm btn-primary" id="fppBM_fromFpp"><i class="fas fa-search"></i> Add from FPP</button>
         <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addElement"><i class="fas fa-plus"></i> Add custom</button>
       </div>
-    </div>
+    </summary>
     <div class="card-body">
       <p class="small text-body-secondary">The parts of your show that may need to sit out. Add <strong>controllers</strong> and
         <strong>models</strong> straight from FPP, or a <strong>custom</strong> element for things FPP doesn't know about (a projector
@@ -57,34 +67,42 @@
       <div id="fppBM_discover" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_elements"></div>
     </div>
-  </div>
+  </details>
 
   <!-- ===== Shows ===== -->
-  <div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
-      <h2 class="h5 mb-0">2. Shows</h2>
-      <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addShow"><i class="fas fa-plus"></i> Add show</button>
-    </div>
+  <details class="card mb-3" data-sec="shows" open>
+    <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> 2. Shows <span class="badge text-bg-secondary ms-1" id="fppBM_countShows"></span></h2>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_shows">Expand all</button>
+        <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_shows">Collapse all</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addShow"><i class="fas fa-plus"></i> Add show</button>
+      </div>
+    </summary>
     <div class="card-body">
       <p class="small text-body-secondary">Each show is your normal A-Mode playlist plus any B-Mode playlists, each ticked with the elements it leaves out.
         B-Mode plays the one that leaves out everything currently out, dropping as little else as possible. You only need the combinations you care about;
         anything left over is covered by the element's off-presets.</p>
       <div id="fppBM_shows"></div>
     </div>
-  </div>
+  </details>
 
   <!-- ===== Rules ===== -->
-  <div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
-      <h2 class="h5 mb-0">3. Conditions</h2>
-      <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add condition</button>
-    </div>
+  <details class="card mb-3" data-sec="conditions" open>
+    <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> 3. Conditions <span class="badge text-bg-secondary ms-1" id="fppBM_countRules"></span></h2>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_rules">Expand all</button>
+        <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_rules">Collapse all</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add condition</button>
+      </div>
+    </summary>
     <div class="card-body">
       <p class="small text-body-secondary">Outside conditions such as weather, checked only during the show window (from the lead time
         before a scheduled show until it ends). Offline checks for hardware are set up on each element above.</p>
       <div id="fppBM_rules"></div>
     </div>
-  </div>
+  </details>
 
   <!-- ===== Monitoring + notifications ===== -->
   <div class="row g-3 mb-3">
@@ -207,19 +225,19 @@
   </div>
 
   <!-- ===== History ===== -->
-  <div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">History</h2>
-      <button type="button" class="btn btn-sm btn-outline-danger" id="fppBM_clearHistory"><i class="fas fa-trash"></i> Clear</button></div>
+  <details class="card mb-3" data-sec="history" open>
+    <summary class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> History</h2>
+      <button type="button" class="btn btn-sm btn-outline-danger" id="fppBM_clearHistory"><i class="fas fa-trash"></i> Clear</button></summary>
     <div class="card-body">
       <div class="table-responsive"><table class="table table-sm mb-0">
         <thead><tr><th scope="col" class="text-nowrap">When</th><th scope="col">What happened</th></tr></thead>
         <tbody id="fppBM_history"></tbody></table></div>
     </div>
-  </div>
+  </details>
 
   <!-- ===== Help ===== -->
-  <div class="card">
-    <div class="card-header"><h2 class="h5 mb-0">Help</h2></div>
+  <details class="card" data-sec="help">
+    <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Help</h2></summary>
     <div class="card-body small">
       <p><strong>FPP Commands</strong> (GPIO inputs, the scheduler, playlists, Home Assistant): <em>B-Mode - Enter B-Mode</em> and
         <em>Return to A-Mode</em> (timing, origin, and <code>All</code> or a list of element names), <em>Toggle</em>, <em>Cancel</em>, <em>Answer</em>.
@@ -237,7 +255,7 @@
         (element presets, then <em>Start Playlist At Item</em>) and gives it to FPP's <em>Insert Playlist After Current</em>, so FPP changes
         playlists exactly at the song boundary. Leave that playlist alone. Log: <code>logs/plugin-fpp-BMode.log</code>.</p>
     </div>
-  </div>
+  </details>
 </div>
 
 <script>
@@ -251,6 +269,28 @@
     var HOST_TYPES = [['none', 'No check'], ['fpp_output', 'FPP output controller (FPP pings it)'], ['fpp_remote', 'Remote FPP player'],
         ['wled', 'WLED device'], ['ping', 'Ping an address'], ['tcp', 'Port is open'], ['http', 'Web page answers']];
     var disc = null;   // what FPP knows (Add from FPP)
+    var openState = {};
+    try { openState = JSON.parse(localStorage.getItem('fppBM.open') || '{}') || {}; } catch (e) { openState = {}; }
+    function saveOpen() { try { localStorage.setItem('fppBM.open', JSON.stringify(openState)); } catch (e) { /* storage unavailable */ } }
+    var seq = 0;
+    function itemKey(prefix, obj) {
+        if (!obj._k) { Object.defineProperty(obj, '_k', { value: prefix + (obj.id || ('new' + (++seq))), enumerable: false }); }
+        return obj._k;
+    }
+    // A collapsible item card: summary row (always visible) + editor body.
+    function collapsible(key, summaryKids, bodyKids, defaultOpen) {
+        var d = el('details', { class: 'border rounded mb-2 fppBM-item', 'data-key': key });
+        d.open = key in openState ? !!openState[key] : !!defaultOpen;
+        d.appendChild(el('summary', { class: 'd-flex flex-wrap align-items-center gap-2' },
+            [el('i', { class: 'fas fa-chevron-right fppBM-chev' })].concat(summaryKids)));
+        d.appendChild(el('div', { class: 'p-2' }, bodyKids));
+        d.addEventListener('toggle', function () { openState[key] = d.open; saveOpen(); });
+        return d;
+    }
+    function removeBtn(label, onClick) {
+        return el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger ms-auto', 'aria-label': label,
+            on: { click: function (ev) { ev.preventDefault(); onClick(); } } }, [el('i', { class: 'fas fa-trash' })]);
+    }
     var UNITS = { wind_gust: 'mph', wind_speed: 'mph', rain_chance: '%', snowfall: 'in' };
     var DEFAULTS = { wind_gust: [30, 22], wind_speed: [20, 15], rain_chance: [70, 40], snowfall: [2, 0.5] };
 
@@ -444,22 +484,24 @@
         box.textContent = '';
         var KIND = { controller: ['Controller', 'text-bg-info'], item: ['Item', 'text-bg-secondary'], custom: ['Custom', 'text-bg-light border'] };
         cfg.elements.forEach(function (e, idx) {
-            var card = el('div', { class: 'border rounded p-2 mb-2' });
-            function rerender() { var fresh = build(); card.replaceWith(fresh); card = fresh; }
-            function build() {
-                var c = el('div', { class: 'border rounded p-2 mb-2' });
+            var card = null;
+            function rerender() { var fresh = build(true); card.replaceWith(fresh); card = fresh; }
+            function build(keepOpen) {
+                var c = el('div', {});
                 var k = KIND[e.kind] || KIND.custom;
+                var key = itemKey('el:', e);
                 var hs = elementHealth(e.id);
                 var hosted = e.kind === 'controller' ? cfg.elements.filter(function (x) {
                     return x.id !== e.id && x.kind !== 'controller' && x.host.type === e.host.type && x.host.type !== 'none' &&
                         (x.host.address || x.host.url) === (e.host.address || e.host.url); }) : [];
                 var oo = e.onOut;
-                c.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-2' }, [
-                    el('span', { class: 'badge ' + k[1], text: k[0] }),
-                    el('div', { class: 'flex-grow-1', style: 'min-width:12rem' }, [input(e, 'name', 'text', { maxlength: 48, 'aria-label': 'Element name' })]),
-                    hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
-                    el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger', 'aria-label': 'Remove element',
-                        on: { click: function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); } } }, [el('i', { class: 'fas fa-trash' })])]));
+                var nameText = el('strong', { text: e.name || 'New element' });
+                var nameIn = input(e, 'name', 'text', { maxlength: 48 });
+                nameIn.addEventListener('input', function () { nameText.textContent = e.name || 'New element'; });
+                var facts = [];
+                if (e.models.length) { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
+                if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
+                c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
                 c.appendChild(el('div', { class: 'row g-2' }, [
                     el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: 'Lights (FPP models)' }), modelPicker(e, rerender)]),
                     el('div', { class: 'col-12 col-lg-6' }, [el('div', { class: 'small mb-1', text: 'When it\u2019s out' }),
@@ -478,12 +520,20 @@
                         field('When it comes back, run', chips(oo.onPresets, markDirty))])]);
                 if (oo.offPresets.length || oo.onPresets.length) { more.open = true; }
                 c.appendChild(more);
-                return c;
+                var d = collapsible(key, [
+                    el('span', { class: 'badge ' + k[1], text: k[0] }), nameText,
+                    el('span', { class: 'small text-body-secondary', text: facts.join(' · ') }),
+                    hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
+                    removeBtn('Remove ' + (e.name || 'element'), function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); })
+                ], [c], !e._saved);
+                if (keepOpen) { d.open = true; }
+                return d;
             }
-            card = build();
+            card = build(false);
             box.appendChild(card);
         });
         if (!cfg.elements.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No elements yet. Start with \u201cAdd from FPP\u201d.' })); }
+        $('#fppBM_countElements').text(cfg.elements.length || '');
     }
 
     function renderDiscover() {
@@ -560,17 +610,24 @@
                         on: { click: function () { sh.bModes.splice(bi, 1); renderShows(); markDirty(); } } }, [el('i', { class: 'fas fa-times' })])])
                 ]));
             });
-            box.appendChild(el('div', { class: 'border rounded p-2 mb-2' }, [
-                el('div', { class: 'row g-2' }, [el('div', { class: 'col-12 col-md-6' }, [el('label', { class: 'form-label small mb-0', text: 'A-Mode playlist (your normal show)' }), playlistSelect(sh, 'aMode')])]),
+            var title = el('strong', { text: sh.aMode || 'New show' });
+            var aSel = playlistSelect(sh, 'aMode');
+            aSel.addEventListener('change', function () { title.textContent = sh.aMode || 'New show'; });
+            var n = sh.bModes.length;
+            box.appendChild(collapsible(itemKey('show:', sh), [
+                title,
+                el('span', { class: 'small text-body-secondary', text: n + ' B-Mode playlist' + (n === 1 ? '' : 's') }),
+                removeBtn('Remove show ' + (sh.aMode || ''), function () { cfg.shows.splice(idx, 1); renderShows(); markDirty(); })
+            ], [
+                el('div', { class: 'row g-2' }, [el('div', { class: 'col-12 col-md-6' }, [el('label', { class: 'form-label small mb-0', text: 'A-Mode playlist (your normal show)' }), aSel])]),
                 bm,
-                el('div', { class: 'd-flex justify-content-between mt-2' }, [
-                    el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', on: { click: function () { sh.bModes.push({ playlist: '', omits: [] }); renderShows(); markDirty(); } } },
-                        [el('i', { class: 'fas fa-plus' }), ' Add B-Mode playlist']),
-                    el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger', on: { click: function () { cfg.shows.splice(idx, 1); renderShows(); markDirty(); } } },
-                        [el('i', { class: 'fas fa-trash' }), ' Remove show'])])
-            ]));
+                el('div', { class: 'mt-2' }, [
+                    el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', on: { click: function () { sh.bModes.push({ playlist: '', omits: [] }); openState[itemKey('show:', sh)] = true; renderShows(); markDirty(); } } },
+                        [el('i', { class: 'fas fa-plus' }), ' Add B-Mode playlist'])])
+            ], !sh._saved));
         });
         if (!cfg.shows.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No shows yet.' })); }
+        $('#fppBM_countShows').text(cfg.shows.length || '');
     }
 
     function ruleParams(r) {
@@ -604,9 +661,10 @@
         box.textContent = '';
         cfg.rules.forEach(function (r, idx) {
             var typeSel = select(r, 'type', Object.keys(RULE_TYPES).map(function (k) { return [k, RULE_TYPES[k]]; }));
-            typeSel.addEventListener('change', function () { r.params = {}; renderRules(); });
+            var rkey = itemKey('rule:', r);
+            typeSel.addEventListener('change', function () { r.params = {}; openState[rkey] = true; renderRules(); });
             var actionSel = select(r, 'action', [['ask', 'Ask me'], ['auto', 'Switch automatically, then notify'], ['notify', 'Notify only']]);
-            actionSel.addEventListener('change', renderRules);
+            actionSel.addEventListener('change', function () { openState[rkey] = true; renderRules(); });
             var test = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' }, [el('i', { class: 'fas fa-vial' }), ' Test now']);
             var result = el('span', { class: 'small ms-2' });
             test.addEventListener('click', function () {
@@ -619,8 +677,11 @@
                               (x.value !== null && x.value !== undefined ? ' (' + x.value + ')' : '') + (x.error ? ' \u2014 ' + x.error : '');
                     }).fail(function (x) { result.textContent = 'Test failed (HTTP ' + x.status + ')'; });
             });
+            var rTitle = el('strong', { text: r.name || 'New condition' });
+            var rName = input(r, 'name', 'text', { maxlength: 64 });
+            rName.addEventListener('input', function () { rTitle.textContent = r.name || 'New condition'; });
             var rows = [
-                field('Name', input(r, 'name', 'text', { maxlength: 64 })),
+                field('Name', rName),
                 field('Condition', typeSel)
             ].concat(ruleParams(r)).concat([
                 el('div', { class: 'col-12' }, [el('div', { class: 'small mb-1', text: 'Takes out' }), elementChecks(r.elements, 'None ticked = all elements')]),
@@ -634,18 +695,21 @@
             if (r.action !== 'notify') {
                 rows.push(field('When it clears', select(r, 'onClear', [['auto', 'Return automatically'], ['ask', 'Ask me before returning'], ['stay', 'Stay in B-Mode until I return it']])));
             }
-            box.appendChild(el('div', { class: 'border rounded p-2 mb-2' }, [
-                el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-1' }, [
-                    check(r, 'enabled', 'Enabled'),
-                    el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' })]),
+            var actLabel = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' }[r.action] || r.action;
+            box.appendChild(collapsible(rkey, [
+                el('span', { class: 'badge ' + (r.enabled ? 'text-bg-success' : 'text-bg-secondary'), text: r.enabled ? 'On' : 'Off' }),
+                rTitle,
+                el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' · ' + actLabel }),
+                el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
+                removeBtn('Remove ' + (r.name || 'condition'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); })
+            ], [
+                el('div', { class: 'mb-2' }, [check(r, 'enabled', 'Enabled')]),
                 el('div', { class: 'row g-2' }, rows),
-                el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center mt-2 gap-2' }, [
-                    el('div', {}, [test, result]),
-                    el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger', on: { click: function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); } } },
-                        [el('i', { class: 'fas fa-trash' }), ' Remove'])])
-            ]));
+                el('div', { class: 'mt-2' }, [test, result])
+            ], !r._saved));
         });
         if (!cfg.rules.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No conditions yet. Without any, B-Mode is manual only (buttons, commands, Home Assistant).' })); }
+        $('#fppBM_countRules').text(cfg.rules.length || '');
     }
 
     function renderSettings(r) {
@@ -663,6 +727,11 @@
         $('#fppBM_emailNote').text(r.emailConfigured ? 'Blank = FPP\u2019s default To address.' : 'Set up FPP\u2019s Email settings first.');
     }
 
+    function markSaved() {
+        ['elements', 'shows', 'rules'].forEach(function (k) {
+            (cfg[k] || []).forEach(function (o) { Object.defineProperty(o, '_saved', { value: true, enumerable: false, configurable: true }); });
+        });
+    }
     function renderAll() { renderElements(); renderShows(); renderRules(); }
 
     function collect() {
@@ -746,7 +815,7 @@
     function refresh(full, preview) {
         $.ajax({ url: API + 'status', dataType: 'json' }).done(function (r) {
             last = r;
-            if (full || !cfg) { cfg = r.config; renderAll(); renderSettings(r); }
+            if (full || !cfg) { cfg = r.config; markSaved(); renderAll(); renderSettings(r); }
             else { (cfg.elements || []).forEach(function (ee) { var hsp = document.querySelector('[data-health="' + ee.id + '"]'); var hv = elementHealth(ee.id); if (hsp && hv) { hsp.textContent = hv; } });
                 (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
             renderStatus(r);
@@ -771,18 +840,20 @@
         var b = this, t = b.getAttribute('data-timing');
         sendCommand(b.getAttribute('data-cmd'), t ? [t, 'Manual', 'All'] : [], b.textContent.trim());
     });
-    $('#fppBM_addElement').on('click', function () { cfg.elements.push(newElement()); renderAll(); markDirty(); });
+    function openSec(name) { var d = document.querySelector('#fppBM details[data-sec="' + name + '"]'); if (d) { d.open = true; } }
+    $('#fppBM_addElement').on('click', function () { cfg.elements.push(newElement()); openSec('elements'); renderAll(); markDirty(); });
     $('#fppBM_fromFpp').on('click', function () {
         var box = document.getElementById('fppBM_discover');
+        openSec('elements');
         box.classList.remove('d-none');
         renderDiscover();
         loadDiscovery(true);
     });
-    $('#fppBM_addShow').on('click', function () { cfg.shows.push({ aMode: '', bModes: [{ playlist: '', omits: [] }] }); renderShows(); markDirty(); });
+    $('#fppBM_addShow').on('click', function () { cfg.shows.push({ aMode: '', bModes: [{ playlist: '', omits: [] }] }); openSec('shows'); renderShows(); markDirty(); });
     $('#fppBM_addRule').on('click', function () {
         cfg.rules.push({ name: 'High wind', enabled: true, type: 'wind_gust', params: {}, elements: [], action: 'ask',
                          askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' });
-        renderRules(); markDirty();
+        openSec('conditions'); renderRules(); markDirty();
     });
     $('#fppBM').on('change input', '[data-key]', markDirty);
     $('#fppBM_testNotify').on('click', function () {
@@ -803,12 +874,29 @@
         if (bad) { $.jGrowl('Every show needs an A-Mode playlist, and each B-Mode playlist must be a different playlist.', { themeState: 'danger' }); return; }
         $.ajax({ url: API + 'config', method: 'POST', contentType: 'application/json', data: JSON.stringify(c), dataType: 'json' })
             .done(function (r) {
-                if (r.ok) { cfg = r.config; dirty = false; $('#fppBM_dirty').text(''); renderAll(); }
+                if (r.ok) { cfg = r.config; markSaved(); dirty = false; $('#fppBM_dirty').text(''); renderAll(); }
                 $.jGrowl(r.message, { themeState: r.ok ? 'success' : 'danger' });
                 refresh(false, true);
             }).fail(function (x) { $.jGrowl('Save failed (HTTP ' + x.status + ')', { themeState: 'danger' }); });
     });
 
+    // Section cards remember open/closed too.
+    document.querySelectorAll('#fppBM details[data-sec]').forEach(function (d) {
+        var key = 'sec:' + d.getAttribute('data-sec');
+        if (key in openState) { d.open = !!openState[key]; }
+        d.addEventListener('toggle', function () { openState[key] = d.open; saveOpen(); });
+    });
+    // Buttons inside a summary must not toggle it.
+    document.getElementById('fppBM').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button');
+        if (b && b.closest('summary')) { ev.preventDefault(); }
+    });
+    $('#fppBM [data-expand], #fppBM [data-collapse]').on('click', function () {
+        var open = this.hasAttribute('data-expand');
+        var list = document.getElementById(this.getAttribute(open ? 'data-expand' : 'data-collapse'));
+        list.closest('details').open = true;
+        list.querySelectorAll('details.fppBM-item').forEach(function (d) { d.open = open; });
+    });
     $('#fppBM_clearHistory').on('click', function () {
         if (!window.confirm('Delete the B-Mode history on this player?')) { return; }
         $.ajax({ url: API + 'clearhistory', method: 'POST', dataType: 'json' })
