@@ -146,6 +146,7 @@
     <div class="card-body">
       <p class="small text-body-secondary">Forecasts and FPP warnings that take elements out. Checked only during the show window (from the lead time
         before a scheduled show until it ends).</p>
+      <div id="fppBM_ruleChooser" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_rules"></div>
     </div>
   </details>
@@ -772,7 +773,8 @@
             box.appendChild(collapsible(rkey, [
                 el('span', { class: 'badge ' + (r.enabled ? 'text-bg-success' : 'text-bg-secondary'), text: r.enabled ? 'On' : 'Off' }),
                 rTitle,
-                el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel }),
+                el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel + ' \u00b7 takes out ' +
+                    ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
                 removeBtn('Remove ' + (r.name || 'trigger'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); })
             ], [
@@ -1119,10 +1121,53 @@
         loadDiscovery(true);
     });
     $('#fppBM_addShow').on('click', function () { cfg.shows.push({ aMode: '', bModes: [{ playlist: '', omits: [] }] }); openSec('shows'); renderShows(); markDirty(); });
-    $('#fppBM_addRule').on('click', function () {
-        cfg.rules.push({ name: 'High wind', enabled: true, type: 'wind_gust', params: {}, elements: [], action: 'ask',
-                         askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' });
+    // Add trigger: pick what kind first, then name it and set it up.
+    var TRIGGER_CHOICES = [
+        ['wind_gust', 'fa-wind', 'Wind gusts', 'Gusts in the forecast during the show. Good for a mega tree or inflatables.', 'High wind'],
+        ['wind_speed', 'fa-wind', 'Steady wind', 'Sustained wind speed in the forecast.', 'Steady wind'],
+        ['rain_chance', 'fa-cloud-rain', 'Rain', 'Chance of rain during the show.', 'Rain'],
+        ['snowfall', 'fa-snowflake', 'Snow', 'Snow expected during the show, such as snow on a projector lens.', 'Snow'],
+        ['nws_alert', 'fa-exclamation-triangle', 'Weather alert (US)', 'A National Weather Service warning or advisory for your location.', 'Weather alert'],
+        ['warning_text', 'fa-exclamation-circle', 'FPP warning', 'A warning FPP shows, such as an eFuse trip or a named controller.', 'FPP warning']
+    ];
+    function renderChooser() {
+        var box = document.getElementById('fppBM_ruleChooser');
+        box.textContent = '';
+        var wxOff = !$('#fppBM_weatherEnabled').prop('checked');
+        box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center mb-2' }, [
+            el('strong', { text: 'What should trigger B-Mode?' }),
+            el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
+        var row = el('div', { class: 'row g-2' });
+        TRIGGER_CHOICES.forEach(function (c) {
+            var wx = c[0] !== 'warning_text';
+            row.appendChild(el('div', { class: 'col-12 col-sm-6 col-xl-4' }, [
+                el('button', { type: 'button', class: 'list-group-item list-group-item-action border rounded w-100 h-100 text-start p-2', on: { click: function () { addTrigger(c); } } }, [
+                    el('div', { class: 'fw-semibold' }, [el('i', { class: 'fas ' + c[1] + ' me-2' }), c[2]]),
+                    el('div', { class: 'small text-body-secondary', text: c[3] + (wx && wxOff ? ' (Forecasts are off under When to check.)' : '') })])]));
+        });
+        box.appendChild(row);
+    }
+    function addTrigger(c) {
+        var r = { name: c[4], enabled: true, type: c[0], params: {}, elements: [], action: 'ask',
+                  askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' };
+        cfg.rules.push(r);
+        openState[itemKey('rule:', r)] = true;
+        document.getElementById('fppBM_ruleChooser').classList.add('d-none');
         openSec('weather'); renderRules(); markDirty();
+        var d = document.querySelector('#fppBM_rules details[data-key="' + itemKey('rule:', r) + '"]');
+        if (d) {
+            d.open = true;
+            d.scrollIntoView({ block: 'start' });
+            var nameIn = d.querySelector('input[type=text]');
+            if (nameIn) { nameIn.focus(); nameIn.select(); }
+        }
+    }
+    $('#fppBM_addRule').on('click', function () {
+        var box = document.getElementById('fppBM_ruleChooser');
+        openSec('weather');
+        renderChooser();
+        box.classList.remove('d-none');
+        box.scrollIntoView({ block: 'nearest' });
     });
     $('#fppBM').on('change input', '[data-key]', markDirty);
     $('#fppBM_testNotify').on('click', function () {
