@@ -72,6 +72,30 @@ def find_bmode(cfg, playlist, show=None):
     return None
 
 
+def forget_removed(cfg, s):
+    """Drop elements that are no longer configured from the state, releasing
+    any blackout B-Mode put on their models. Returns the removed ids."""
+    known = set(all_element_ids(cfg))
+    gone = set()
+    for k in list(s["sources"]):
+        src = s["sources"][k]
+        gone |= set(e for e in src["elements"] if e not in known)
+        src["elements"] = [e for e in src["elements"] if e in known]
+        if not src["elements"]:
+            del s["sources"][k]
+    gone |= set(e for e in s.get("applied") or [] if e not in known)
+    s["applied"] = [e for e in s.get("applied") or [] if e in known]
+    blacked = s.get("blacked") or {}
+    for eid in [e for e in blacked if e not in known]:
+        models = blacked.pop(eid)
+        gone.add(eid)
+        if models:
+            run_actions([("Overlay Model State", [",".join(models), "Disabled"])])
+    if s.get("pending") and s["pending"].get("required"):
+        s["pending"]["required"] = [e for e in s["pending"]["required"] if e in known]
+    return sorted(gone)
+
+
 def required(s):
     out = set()
     for src in s["sources"].values():
@@ -475,6 +499,25 @@ def do_request(action, timing, origin, elements_arg="", playlist_arg=""):
         finish(cfg, s, info)
 
 
+def after_save(cfg):
+    """Settings were saved: forget removed elements and fix the show to match."""
+    try:
+        info = C.status_info(C.get_status())
+    except NETERR as e:
+        log.warning("After save: no fppd status (%s)", e)
+        info = None
+    with C.Lock():
+        s = C.load_state()
+        gone = forget_removed(cfg, s)
+        if gone:
+            note(s, "Removed element(s) %s: no longer out; any blackout released" % ", ".join(gone))
+            if info:
+                reconcile(cfg, s, info, None, " (element removed)")
+                finish(cfg, s, info)
+            else:
+                C.save_state(s)
+
+
 def do_cancel():
     cfg, info = C.load_config(), C.status_info(C.get_status())
     with C.Lock():
@@ -785,6 +828,8 @@ def main(argv):
             cfg = core.normalize_config(json.loads(sys.stdin.read() or "{}"))
             C.write_json(C.CONFIG_FILE, cfg)
             print(json.dumps(cfg))
+            sys.stdout.flush()
+            after_save(cfg)
             ensure_monitor()
         else:
             print(__doc__)

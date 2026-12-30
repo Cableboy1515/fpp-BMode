@@ -312,6 +312,8 @@ def expire_questions(cfg, s, info, changes):
 
 
 def drop_orphans(cfg, s, changes):
+    if swap.forget_removed(cfg, s):
+        changes.append(" (element removed)")
     live = {r["id"] for r in core.all_rules(cfg) if r["enabled"]}
     for k in list(s["sources"]):
         if k.startswith("rule:") and k[5:] not in live:

@@ -381,7 +381,8 @@
         return e;
     }
     function opt(v, label, sel) { var o = el('option', { value: v, text: label || v }); if (sel) { o.selected = true; } return o; }
-    function markDirty() { dirty = true; $('#fppBM_dirty').text('Unsaved changes'); saveBarVis(); if (cfg) { renderCoverage(); } }
+    function removed(name) { $.jGrowl('Removed ' + name + '. Press Save to apply.', { themeState: 'warning' }); }
+    function markDirty() { var was = dirty; dirty = true; $('#fppBM_dirty').text('Unsaved changes'); saveBarVis(); if (cfg) { renderCoverage(); } if (!was && last) { renderStatus(last); } }
     function fmtTime(t) { return new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
     function hhmm(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function field(label, control, help) {
@@ -621,7 +622,7 @@
                     el('span', { class: 'badge ' + k[1], text: k[0] }), nameText,
                     el('span', { class: 'small text-body-secondary', text: facts.join(' \u00b7 ') }),
                     hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
-                    removeBtn('Remove ' + (e.name || 'element'), function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); }),
+                    removeBtn('Remove ' + (e.name || 'element'), function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); removed(e.name || 'element'); }),
                     by.length ? el('span', { class: 'small text-body-secondary w-100', style: 'padding-left:1.5rem', text: 'Taken out by: ' + by.join(', ') }) : null
                 ], [c], !e._saved);
                 if (keepOpen) { d.open = true; }
@@ -715,7 +716,7 @@
             box.appendChild(collapsible(itemKey('show:', sh), [
                 title,
                 el('span', { class: 'small text-body-secondary', text: n + ' B-Mode playlist' + (n === 1 ? '' : 's') }),
-                removeBtn('Remove show ' + (sh.aMode || ''), function () { cfg.shows.splice(idx, 1); renderShows(); markDirty(); })
+                removeBtn('Remove show ' + (sh.aMode || ''), function () { cfg.shows.splice(idx, 1); renderShows(); markDirty(); removed(sh.aMode || 'show'); })
             ], [
                 el('div', { class: 'row g-2' }, [el('div', { class: 'col-12 col-md-6' }, [el('label', { class: 'form-label small mb-0', text: 'A-Mode playlist (your normal show)' }), aSel])]),
                 bm,
@@ -817,7 +818,7 @@
                 el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel + ' \u00b7 takes out ' +
                     ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
-                removeBtn('Remove ' + (r.name || 'trigger'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); })
+                removeBtn('Remove ' + (r.name || 'trigger'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); removed(r.name || 'trigger'); })
             ], [
                 el('div', { class: 'mb-2' }, [check(r, 'enabled', 'Enabled')]),
                 el('div', { class: 'row g-2' }, rows),
@@ -1129,6 +1130,10 @@
                     on: { click: function () { sendCommand(isOut ? 'B-Mode - Return to A-Mode' : 'B-Mode - Enter B-Mode', ['Default', 'Manual', e.name], (isOut ? 'Bringing back ' : 'Taking out ') + e.name); } } })]));
         });
         if (!(r.config.elements || []).length) { en.textContent = 'No elements set up yet.'; }
+        if (dirty) {
+            en.insertBefore(el('div', { class: 'small text-warning-emphasis mb-1' }, [el('i', { class: 'fas fa-exclamation-triangle me-1' }),
+                'You have unsaved changes. This shows your saved setup until you press Save.']), en.firstChild);
+        }
 
         var qbox = document.getElementById('fppBM_questions');
         qbox.textContent = '';
@@ -1202,7 +1207,7 @@
     function refresh(full, preview) {
         $.ajax({ url: API + 'status', dataType: 'json' }).done(function (r) {
             last = r;
-            if (full || !cfg) { cfg = r.config; markSaved(); renderAll(); renderSettings(r); }
+            if (full || !cfg) { cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); renderAll(); renderSettings(r); }
             else { (cfg.elements || []).forEach(function (ee) { var hv = elementHealth(ee.id); if (hv) { document.querySelectorAll('[data-health="' + ee.id + '"]').forEach(function (hsp) { hsp.textContent = hv; hsp.classList.toggle('text-danger', hv.indexOf('OFFLINE') === 0); }); } });
                 (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
             renderStatus(r);
@@ -1352,7 +1357,7 @@
         if (bad) { $.jGrowl('Every show needs an A-Mode playlist, and each B-Mode playlist must be a different playlist.', { themeState: 'danger' }); return; }
         $.ajax({ url: API + 'config', method: 'POST', contentType: 'application/json', data: JSON.stringify(c), dataType: 'json' })
             .done(function (r) {
-                if (r.ok) { cfg = r.config; markSaved(); dirty = false; $('#fppBM_dirty').text(''); renderAll(); saveBarVis(); }
+                if (r.ok) { cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); dirty = false; $('#fppBM_dirty').text(''); renderAll(); saveBarVis(); refresh(false, true); }
                 $.jGrowl(r.message, { themeState: r.ok ? 'success' : 'danger' });
                 refresh(false, true);
             }).fail(function (x) { $.jGrowl('Save failed (HTTP ' + x.status + ')', { themeState: 'danger' }); });
