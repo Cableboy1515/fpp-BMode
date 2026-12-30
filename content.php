@@ -696,15 +696,20 @@
             typeSel.addEventListener('change', function () { r.params = {}; openState[rkey] = true; renderRules(); });
             var actionSel = select(r, 'action', [['ask', 'Ask me'], ['auto', 'Switch automatically, then notify'], ['notify', 'Notify only']]);
             actionSel.addEventListener('change', function () { openState[rkey] = true; renderRules(); });
-            var test = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' }, [el('i', { class: 'fas fa-vial' }), ' Test now']);
-            var result = el('span', { class: 'small ms-2' });
+            var isWx = r.type !== 'warning_text';
+            var test = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' },
+                [el('i', { class: 'fas ' + (isWx ? 'fa-cloud-sun-rain' : 'fa-search') }), isWx ? ' Check the forecast now' : ' Check FPP\u2019s warnings now']);
+            var testHelp = el('div', { class: 'form-text mt-1', text: isWx
+                ? 'Looks up the forecast for tonight\u2019s show window and tells you whether this trigger would fire. It doesn\u2019t switch anything or send a notification (use \u201cSend test notification\u201d in Notifications for that).'
+                : 'Looks at FPP\u2019s current warnings and tells you whether this trigger would fire. It doesn\u2019t switch anything or send a notification.' });
+            var result = el('div', { class: 'small mt-1', 'aria-live': 'polite' });
             test.addEventListener('click', function () {
-                if (dirty) { $.jGrowl('Save first so the test uses these settings.', { themeState: 'danger' }); return; }
-                result.textContent = 'Checking\u2026';
+                if (dirty) { $.jGrowl('Save first so the check uses these settings.', { themeState: 'danger' }); return; }
+                result.textContent = isWx ? 'Getting the forecast\u2026' : 'Checking\u2026';
                 $.ajax({ url: API + 'check/' + encodeURIComponent(r.id), method: 'POST', dataType: 'json', timeout: 45000 })
                     .done(function (x) {
                         result.textContent = x.error && x.triggered === undefined ? x.error : testText(r, x);
-                    }).fail(function (x) { result.textContent = 'Test failed (HTTP ' + x.status + ')'; });
+                    }).fail(function (x) { result.textContent = 'Check failed (HTTP ' + x.status + ')'; });
             });
             var rTitle = el('strong', { text: r.name || 'New condition' });
             var rName = input(r, 'name', 'text', { maxlength: 64 });
@@ -734,7 +739,7 @@
             ], [
                 el('div', { class: 'mb-2' }, [check(r, 'enabled', 'Enabled')]),
                 el('div', { class: 'row g-2' }, rows),
-                el('div', { class: 'mt-2' }, [test, result])
+                el('div', { class: 'mt-2' }, [test, testHelp, result])
             ], !r._saved));
         });
         if (!cfg.rules.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No conditions yet. Without any, B-Mode is manual only (buttons, commands, Home Assistant).' })); }
