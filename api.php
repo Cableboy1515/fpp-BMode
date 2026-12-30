@@ -18,6 +18,7 @@ function getEndpointsfppBMode()
         array('method' => 'POST', 'endpoint' => 'clearhistory', 'callback' => 'fppBMode_clearHistory'),
         array('method' => 'GET',  'endpoint' => 'discover',   'callback' => 'fppBMode_discover'),
         array('method' => 'GET',  'endpoint' => 'elementNames', 'callback' => 'fppBMode_elementNames'),
+        array('method' => 'GET',  'endpoint' => 'bModeNames', 'callback' => 'fppBMode_bModeNames'),
     );
 }
 
@@ -171,6 +172,24 @@ function fppBMode_elementNames()
         foreach ($cfg['elements'] as $e) {
             if (isset($e['name'])) {
                 $names[] = $e['name'];
+            }
+        }
+    }
+    return json($names);
+}
+
+// GET /api/plugin/fpp-BMode/bModeNames  - B-Mode playlists, for the command editor
+function fppBMode_bModeNames()
+{
+    $p = fppBMode_paths();
+    $cfg = fppBMode_readJson($p['config']);
+    $names = array('');
+    if ($cfg && isset($cfg['shows']) && is_array($cfg['shows'])) {
+        foreach ($cfg['shows'] as $sh) {
+            foreach ((isset($sh['bModes']) && is_array($sh['bModes'])) ? $sh['bModes'] : array() as $b) {
+                if (!empty($b['playlist']) && !in_array($b['playlist'], $names, true)) {
+                    $names[] = $b['playlist'];
+                }
             }
         }
     }

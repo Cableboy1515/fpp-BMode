@@ -59,6 +59,19 @@ def parse_elements(cfg, arg):
     return out
 
 
+def find_bmode(cfg, playlist, show=None):
+    """Element ids a named B-Mode playlist leaves out (None if unknown).
+    Looks in `show` first, then every show."""
+    want = str(playlist or "").strip().lower()
+    shows = ([show] if show else []) + list(cfg["shows"])
+    ids = set(all_element_ids(cfg))
+    for sh in shows:
+        for b in sh.get("bModes") or []:
+            if b.get("playlist", "").lower() == want:
+                return [e for e in b.get("omits") or [] if e in ids]
+    return None
+
+
 def required(s):
     out = set()
     for src in s["sources"].values():
@@ -410,7 +423,7 @@ def finish(cfg, s, info):
 # --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
-def do_request(action, timing, origin, elements_arg=""):
+def do_request(action, timing, origin, elements_arg="", playlist_arg=""):
     cfg, info = C.load_config(), C.status_info(C.get_status())
     timing = {"end of song": "song", "song": "song", "now": "now"}.get(str(timing).lower(), cfg["defaultTiming"])
     auto = str(origin).lower().startswith("auto")
@@ -420,7 +433,20 @@ def do_request(action, timing, origin, elements_arg=""):
         if action == "toggle":
             action = "return" if required(s) or (s.get("pending") and s["pending"].get("required")) else "enter"
         els = parse_elements(cfg, elements_arg)
-        if action == "enter":
+        if action == "enter" and str(playlist_arg or "").strip():
+            # A chosen B-Mode playlist: the manual selection becomes exactly
+            # what it leaves out (conditions still add theirs on top).
+            show, _ = core.find_show(cfg["shows"], info["playlist"]) if info["playing"] else (None, None)
+            omits = find_bmode(cfg, playlist_arg, show)
+            if not omits:
+                note(s, "Enter B-Mode ignored: %s is not a B-Mode playlist with elements ticked" % playlist_arg, "error")
+            else:
+                s["sources"][sid] = {"elements": sorted(omits), "label": ("Home Assistant / automation" if auto else "Manual")
+                                     + ": " + str(playlist_arg).strip(), "since": int(C.NOW()), "auto": auto}
+                C.history("manual", "Enter B-Mode %s (%s) requested by %s" % (
+                    str(playlist_arg).strip(), ", ".join(element_names(cfg, omits)), sid))
+                reconcile(cfg, s, info, timing)
+        elif action == "enter":
             if not els:
                 note(s, "Enter B-Mode ignored: no elements are set up (add them on the plugin page)", "error")
             else:
@@ -638,6 +664,25 @@ def do_preview():
     out = {"playing": info["playlist"], "index": info["index"], "mode": mode_label(cfg, req),
            "out": element_names(cfg, sorted(req)), "action": None, "monitor": monitor_running()}
     show, cur = core.find_show(cfg["shows"], info["playlist"])
+    # One entry per B-Mode playlist: what choosing it would actually play.
+    others = set()
+    for k, src in s["sources"].items():
+        if k != "manual":
+            others |= set(src["elements"])
+    choices, seen = [], set()
+    for sh in ([show] if info["playing"] and show else cfg["shows"]):
+        for b in sh.get("bModes") or []:
+            if not b.get("playlist") or b["playlist"] in seen:
+                continue
+            seen.add(b["playlist"])
+            omits = find_bmode(cfg, b["playlist"], sh) or []
+            ch = {"playlist": b["playlist"], "aMode": sh.get("aMode"), "omits": element_names(cfg, omits),
+                  "current": bool(info["playing"] and cur and cur["playlist"] == b["playlist"])}
+            if omits and info["playing"] and show:
+                tv = core.choose_variant(show, core.expand_out(cfg, others | set(omits))[1])
+                ch.update(result=tv["playlist"], masked=element_names(cfg, tv["masked"]))
+            choices.append(ch)
+    out["choices"] = choices
     if info["playing"] and show:
         # What "Enter B-Mode (all)" would do from here, or the pending target.
         want = req or set(all_element_ids(cfg))
@@ -704,7 +749,7 @@ def main(argv):
     arg = lambda i, d="": argv[i] if len(argv) > i else d  # noqa: E731
     try:
         if a == "request":
-            do_request(arg(2, "toggle"), arg(3, "Default"), arg(4, "Manual"), arg(5, "All"))
+            do_request(arg(2, "toggle"), arg(3, "Default"), arg(4, "Manual"), arg(5, "All"), arg(6, ""))
         elif a == "cancel":
             do_cancel()
         elif a == "answer":

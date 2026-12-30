@@ -81,7 +81,7 @@ cleared, it returns to A-Mode, always at a song boundary.
 
 | Command | Args |
 |---|---|
-| `B-Mode - Enter B-Mode` | timing (`Default` / `End of song` / `Now`), origin (`Manual` / `Auto`), elements (`All` or comma list) |
+| `B-Mode - Enter B-Mode` | timing (`Default` / `End of song` / `Now`), origin (`Manual` / `Auto`), elements (`All` or comma list), optional B-Mode playlist (takes out exactly what it leaves out; elements is then ignored) |
 | `B-Mode - Return to A-Mode` | same |
 | `B-Mode - Toggle` | timing |
 | `B-Mode - Cancel` | none |
@@ -91,6 +91,7 @@ From Home Assistant, publish to `falcon/player/<hostname>/set/command`:
 
 ```json
 {"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "Mega Tree"]}
+{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "All", "Christmas - No Tree"]}
 ```
 
 ## How the end-of-song switch works

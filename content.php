@@ -29,10 +29,19 @@
       <dl class="row mb-2">
         <dt class="col-sm-3">Playing</dt><dd class="col-sm-9 text-break" id="fppBM_playing">&hellip;</dd>
         <dt class="col-sm-3">Elements</dt><dd class="col-sm-9" id="fppBM_elementsNow">&hellip;</dd>
-        <dt class="col-sm-3">Enter B-Mode now would</dt><dd class="col-sm-9 text-break" id="fppBM_preview">&hellip;</dd>
+        <dt class="col-sm-3" id="fppBM_previewLabel">Enter B-Mode now would</dt><dd class="col-sm-9 text-break" id="fppBM_preview">&hellip;</dd>
         <dt class="col-sm-3">Monitoring</dt><dd class="col-sm-9 text-break" id="fppBM_monitor">&hellip;</dd>
         <dt class="col-sm-3">Last event</dt><dd class="col-sm-9 text-break" id="fppBM_message">&hellip;</dd>
       </dl>
+      <div id="fppBM_pick" class="border rounded p-2 mb-2 d-none">
+        <label class="form-label small mb-1" for="fppBM_pickSel">Choose a B-Mode</label>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <select class="form-select w-auto flex-grow-1" style="min-width:14rem" id="fppBM_pickSel"></select>
+          <button type="button" class="btn btn-primary" data-pick="End of song"><i class="fas fa-cloud-rain"></i> Enter at end of song</button>
+          <button type="button" class="btn btn-outline-primary" data-pick="Now"><i class="fas fa-bolt"></i> Enter now</button>
+        </div>
+        <div class="form-text" id="fppBM_pickNote"></div>
+      </div>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary" data-cmd="B-Mode - Enter B-Mode" data-timing="End of song">
           <i class="fas fa-cloud-rain"></i> Enter B-Mode at end of song</button>
@@ -240,7 +249,7 @@
     <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Help</h2></summary>
     <div class="card-body small">
       <p><strong>FPP Commands</strong> (GPIO inputs, the scheduler, playlists, Home Assistant): <em>B-Mode - Enter B-Mode</em> and
-        <em>Return to A-Mode</em> (timing, origin, and <code>All</code> or a list of element names), <em>Toggle</em>, <em>Cancel</em>, <em>Answer</em>.
+        <em>Return to A-Mode</em> (timing, origin, and <code>All</code> or a list of element names; Enter also takes an optional B-Mode playlist name), <em>Toggle</em>, <em>Cancel</em>, <em>Answer</em>.
         From Home Assistant, publish to <code>falcon/player/&lt;hostname&gt;/set/command</code>, e.g.
         <code>{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "Mega Tree"]}</code>.</p>
       <p><strong>Elements.</strong> A <em>controller</em> element is a whole controller from FPP's outputs; when it goes offline, every
@@ -809,7 +818,40 @@
         if (!(r.history || []).length) { hb.appendChild(el('tr', {}, [el('td', { colspan: 2, class: 'small text-body-secondary', text: 'Nothing yet.' })])); }
     }
 
+    var pickWas = null;
+    function renderPick(v) {
+        var ch = v.choices || [], box = document.getElementById('fppBM_pick'), sel = document.getElementById('fppBM_pickSel');
+        var many = ch.length > 1;
+        box.classList.toggle('d-none', !many);
+        $('#fppBM [data-cmd="B-Mode - Enter B-Mode"]').toggleClass('d-none', many);
+        $('#fppBM_previewLabel').text(!many ? 'Enter B-Mode now would' : (v.mode && v.mode !== 'A-Mode' ? 'Right now' : 'Everything out would'));
+        if (!many) { return; }
+        if (sel.value) { pickWas = sel.value; }
+        sel.textContent = '';
+        ch.forEach(function (c) {
+            var o = opt(c.playlist, c.playlist + (c.omits.length ? ' \u2014 leaves out ' + c.omits.join(', ') : ' (no elements ticked)') + (c.current ? ' \u2022 playing' : ''));
+            o.disabled = !c.omits.length;
+            o.dataset.note = !c.omits.length ? 'Tick the elements this playlist leaves out under Shows.' :
+                (c.result && c.result !== c.playlist ? 'Other things are out right now too, so B-Mode would play ' + c.result + ' instead.' :
+                 c.result ? 'Plays ' + c.playlist + (c.masked && c.masked.length ? '; masked by presets: ' + c.masked.join(', ') : '') + '.' :
+                 'Takes out ' + c.omits.join(', ') + '.');
+            sel.appendChild(o);
+        });
+        sel.appendChild(opt('*', 'Everything out (all elements)'));
+        sel.lastChild.dataset.note = 'Takes every element out and plays the playlist that covers the most.';
+        var first = ch.filter(function (c) { return c.omits.length && !c.current; })[0];
+        sel.value = pickWas && sel.querySelector('option[value="' + CSS.escape(pickWas) + '"]:not([disabled])') ? pickWas : (first ? first.playlist : '*');
+        $('#fppBM_pickNote').text(sel.selectedOptions[0] ? sel.selectedOptions[0].dataset.note : '');
+    }
+    $(document).on('change', '#fppBM_pickSel', function () { pickWas = this.value; $('#fppBM_pickNote').text(this.selectedOptions[0].dataset.note || ''); });
+    $(document).on('click', '#fppBM [data-pick]', function () {
+        var v = document.getElementById('fppBM_pickSel').value, t = this.getAttribute('data-pick');
+        if (v === '*') { sendCommand('B-Mode - Enter B-Mode', [t, 'Manual', 'All'], 'Entering B-Mode (everything out)'); }
+        else { sendCommand('B-Mode - Enter B-Mode', [t, 'Manual', 'All', v], 'Entering ' + v); }
+    });
+
     function renderPreview(v) {
+        renderPick(v);
         $('#fppBM_playing').text(v.playing ? v.playing + (v.index ? ' (item ' + v.index + ')' : '') : 'Nothing');
         if (v.error) { $('#fppBM_preview').text('Could not work it out: ' + v.error); return; }
         if (!v.to) { $('#fppBM_preview').text(v.playing ? (v.mode !== 'A-Mode' ? 'Already in the right playlist.' : 'This playlist is not part of a show.') : 'Nothing is playing.'); return; }

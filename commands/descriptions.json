@@ -2,7 +2,7 @@
 	{
 		"name": "B-Mode - Enter B-Mode",
 		"script": "switch.sh",
-		"description": "Take elements out of the show and switch to the B-Mode playlist that leaves them out, at the matching song.",
+		"description": "Take elements out of the show and switch to the B-Mode playlist that leaves them out, at the matching song. Or name a B-Mode playlist to play that one.",
 		"args": [
 			{
 				"name": "timing",
@@ -36,6 +36,15 @@
 				"default": "All",
 				"help": "All, or one or more element names from the B-Mode page, comma-separated.",
 				"contentListUrl": "api/plugin/fpp-BMode/elementNames"
+			},
+			{
+				"name": "playlist",
+				"type": "string",
+				"description": "B-Mode playlist",
+				"optional": true,
+				"default": "",
+				"help": "Optional. A B-Mode playlist from the Shows section: takes out exactly what it leaves out (replacing any earlier manual choice); Elements is then ignored.",
+				"contentListUrl": "api/plugin/fpp-BMode/bModeNames"
 			}
 		]
 	},
