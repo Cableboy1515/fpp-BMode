@@ -1,35 +1,35 @@
 <?php
 /*
- * fpp-PlaylistSwap API routes, answered at /api/plugin/fpp-PlaylistSwap/...
+ * fpp-BMode API routes, answered at /api/plugin/fpp-BMode/...
  * FPP loads this on every /api request: function definitions only, all
  * prefixed with the plugin name. Actions (switch/return/cancel) are not
  * here: the page runs the plugin's FPP Commands through /api/command, the
  * same path a GPIO button, the scheduler or Home Assistant use.
  */
 
-function getEndpointsfppPlaylistSwap()
+function getEndpointsfppBMode()
 {
     return array(
-        array('method' => 'GET',  'endpoint' => 'status',  'callback' => 'fppPlaylistSwap_status'),
-        array('method' => 'GET',  'endpoint' => 'preview', 'callback' => 'fppPlaylistSwap_preview'),
-        array('method' => 'POST', 'endpoint' => 'config',  'callback' => 'fppPlaylistSwap_saveConfig'),
+        array('method' => 'GET',  'endpoint' => 'status',  'callback' => 'fppBMode_status'),
+        array('method' => 'GET',  'endpoint' => 'preview', 'callback' => 'fppBMode_preview'),
+        array('method' => 'POST', 'endpoint' => 'config',  'callback' => 'fppBMode_saveConfig'),
     );
 }
 
-function fppPlaylistSwap_paths()
+function fppBMode_paths()
 {
     global $settings;
     $media = !empty($settings['mediaDirectory']) ? $settings['mediaDirectory'] : '/home/fpp/media';
     return array(
         'media' => $media,
-        'config' => $media . '/config/plugin.fpp-PlaylistSwap.json',
-        'state' => $media . '/plugindata/fpp-PlaylistSwap/state.json',
+        'config' => $media . '/config/plugin.fpp-BMode.json',
+        'state' => $media . '/plugindata/fpp-BMode/state.json',
         'plugins' => !empty($settings['pluginDirectory']) ? $settings['pluginDirectory'] : $media . '/plugins',
         'logs' => !empty($settings['logDirectory']) ? $settings['logDirectory'] : $media . '/logs',
     );
 }
 
-function fppPlaylistSwap_defaults()
+function fppBMode_defaults()
 {
     return array(
         'pairs' => array(), 'matchMode' => 'song', 'noMatch' => 'top', 'defaultTiming' => 'song',
@@ -40,9 +40,9 @@ function fppPlaylistSwap_defaults()
 }
 
 // Same rules as swapcore.normalize_config(): unknown keys dropped, values clamped.
-function fppPlaylistSwap_normalize($in)
+function fppBMode_normalize($in)
 {
-    $c = fppPlaylistSwap_defaults();
+    $c = fppBMode_defaults();
     if (!is_array($in)) {
         return $c;
     }
@@ -104,47 +104,47 @@ function fppPlaylistSwap_normalize($in)
     return $c;
 }
 
-function fppPlaylistSwap_readJson($f)
+function fppBMode_readJson($f)
 {
     $j = is_readable($f) ? json_decode(@file_get_contents($f), true) : null;
     return is_array($j) ? $j : null;
 }
 
-// GET /api/plugin/fpp-PlaylistSwap/status
-function fppPlaylistSwap_status()
+// GET /api/plugin/fpp-BMode/status
+function fppBMode_status()
 {
-    $p = fppPlaylistSwap_paths();
+    $p = fppBMode_paths();
     return json(array(
-        'config' => fppPlaylistSwap_normalize(fppPlaylistSwap_readJson($p['config'])),
-        'state' => fppPlaylistSwap_readJson($p['state']),
+        'config' => fppBMode_normalize(fppBMode_readJson($p['config'])),
+        'state' => fppBMode_readJson($p['state']),
         'brightnessPlugin' => is_dir($p['plugins'] . '/fpp-brightness'),
         'now' => time(),
     ));
 }
 
-// POST /api/plugin/fpp-PlaylistSwap/config   (JSON body)
-function fppPlaylistSwap_saveConfig()
+// POST /api/plugin/fpp-BMode/config   (JSON body)
+function fppBMode_saveConfig()
 {
-    $p = fppPlaylistSwap_paths();
+    $p = fppBMode_paths();
     $in = json_decode(file_get_contents('php://input'), true);
     if (!is_array($in)) {
         return json(array('ok' => false, 'message' => 'Expected a JSON object'));
     }
-    $c = fppPlaylistSwap_normalize($in);
+    $c = fppBMode_normalize($in);
     $tmp = $p['config'] . '.tmp';
     if (@file_put_contents($tmp, json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), LOCK_EX) === false
         || !@rename($tmp, $p['config'])) {
         return json(array('ok' => false, 'message' => 'Could not write ' . basename($p['config'])));
     }
-    @file_put_contents($p['logs'] . '/plugin-fpp-PlaylistSwap.log',
+    @file_put_contents($p['logs'] . '/plugin-fpp-BMode.log',
         date('Y-m-d H:i:s') . ' INFO Settings saved (' . count($c['pairs']) . " pair(s))\n", FILE_APPEND | LOCK_EX);
     return json(array('ok' => true, 'message' => 'Saved', 'config' => $c));
 }
 
-// GET /api/plugin/fpp-PlaylistSwap/preview  - read-only dry run
-function fppPlaylistSwap_preview()
+// GET /api/plugin/fpp-BMode/preview  - read-only dry run
+function fppBMode_preview()
 {
-    $p = fppPlaylistSwap_paths();
+    $p = fppBMode_paths();
     $cmd = 'MEDIADIR=' . escapeshellarg($p['media']) . ' LOGDIR=' . escapeshellarg($p['logs'])
         . ' timeout 15 python3 ' . escapeshellarg(__DIR__ . '/lib/swap.py') . ' preview 2>/dev/null';
     $out = array();

@@ -1,4 +1,4 @@
-"""fpp-PlaylistSwap: pure logic (no I/O), so it can be unit-tested.
+"""fpp-BMode: pure logic (no I/O), so it can be unit-tested.
 
 Terminology
   row      1-based row of a playlist *file* across leadIn + mainPlaylist +
@@ -260,7 +260,7 @@ def handoff_playlist(name, presets, target_playlist, row, repeat, random_start=F
         main.append({"type": "command", "enabled": 1, "playOnce": 0,
                      "command": "Start Playlist At Item",
                      "args": [target_playlist, str(row), "true" if repeat else "false", "false", "false"]})
-    return {"name": name, "desc": "Created by fpp-PlaylistSwap. Do not edit or schedule.",
+    return {"name": name, "desc": "Created by fpp-BMode. Do not edit or schedule.",
             "repeat": 0, "loopCount": 0, "empty": False,
             "leadIn": [], "mainPlaylist": main, "leadOut": [],
             "playlistInfo": {"total_duration": 0, "total_items": len(main)}}
@@ -269,7 +269,7 @@ def handoff_playlist(name, presets, target_playlist, row, repeat, random_start=F
 def noop_playlist(name):
     """Cancelled handoff: a zero-length pause, after which FPP resumes the
     interrupted playlist at its next item, still under the scheduler."""
-    return {"name": name, "desc": "Created by fpp-PlaylistSwap. Do not edit or schedule.",
+    return {"name": name, "desc": "Created by fpp-BMode. Do not edit or schedule.",
             "repeat": 0, "loopCount": 0, "empty": False,
             "leadIn": [], "mainPlaylist": [{"type": "pause", "enabled": 1, "playOnce": 0, "duration": 0}],
             "leadOut": [], "playlistInfo": {"total_duration": 0, "total_items": 1}}

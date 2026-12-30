@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fpp-PlaylistSwap controller.
+"""fpp-BMode controller.
 
 Never runs inside fppd: callbacks.sh and the command scripts start it
 detached and return at once. All FPP access goes through the HTTP API and
@@ -8,7 +8,7 @@ FPP Commands. Python standard library only.
   swap.py request switch|return|toggle [Default|End of song|Now] [Manual|Auto]
   swap.py cancel
   swap.py event            playlist callback: completes armed switches,
-                           keeps the alternate playlist in place for a new show
+                           keeps the B-Mode playlist in place for a new show
   swap.py startup          fppd started: restore fades, re-apply presets
   swap.py holdwait         sleeps out the minimum hold, then auto-returns
   swap.py endwatch         enforces the original schedule's end time
@@ -32,8 +32,8 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swapcore as core  # noqa: E402
 
-REPO = "fpp-PlaylistSwap"
-HANDOFF = "_PlaylistSwap_Handoff"
+REPO = "fpp-BMode"
+HANDOFF = "_BMode_Handoff"
 API = os.environ.get("FPP_API_BASE", "http://127.0.0.1").rstrip("/")
 MEDIADIR = os.environ.get("MEDIADIR", "/home/fpp/media")
 LOGDIR = os.environ.get("LOGDIR") or os.path.join(MEDIADIR, "logs")
@@ -133,7 +133,7 @@ class Lock:
             except OSError:
                 if time.monotonic() > deadline:
                     os.close(self.fd)
-                    raise TimeoutError("another PlaylistSwap action is still running")
+                    raise TimeoutError("another B-Mode action is still running")
                 time.sleep(0.1)
 
     def __exit__(self, *exc):
@@ -156,7 +156,7 @@ def try_singleton(name):
 
 def spawn(*args):
     """Start another detached worker (used for the sleepers)."""
-    if os.environ.get("PLAYLISTSWAP_NO_SPAWN"):
+    if os.environ.get("BMODE_NO_SPAWN"):
         return
     subprocess.Popen([sys.executable, SELF] + list(args), stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -352,7 +352,7 @@ def perform(cfg, s, info, pair, kind, timing):
         command("Insert Playlist After Current", HANDOFF, -1, -1)
         s["pending"] = {"kind": kind, "src": src, "dst": dst, "timing": timing, "waiting": False,
                         "armedAt": int(NOW()), "target": label, "row": t["row"], "how": t["how"]}
-        note(s, "Armed: %s to %s at '%s' when this song ends" % (kind, dst, label))
+        note(s, "Pending: %s (%s) at '%s' when this song ends" % ("B-Mode" if kind == "switch" else "back to A-Mode", dst, label))
         return
     saved = fade_out(cfg, s, info)
     try:
@@ -366,8 +366,8 @@ def perform(cfg, s, info, pair, kind, timing):
     finally:
         fade_restore(cfg, s, saved)
     complete(cfg, s, kind, pair)
-    note(s, "Switched to %s at '%s'" % (dst, label) if kind == "switch"
-         else "Returned to %s at '%s'" % (dst, label))
+    note(s, "B-Mode: now playing %s at '%s'" % (dst, label) if kind == "switch"
+         else "A-Mode: now playing %s at '%s'" % (dst, label))
 
 
 def disarm(s, why):
@@ -404,9 +404,9 @@ def do_request(action, timing, origin):
             if auto:
                 s["returnRequested"] = False          # conditions turned bad again
             if pend and pend["kind"] == "return":
-                disarm(s, "Return cancelled; staying on the alternate playlist")
+                disarm(s, "Return to A-Mode cancelled; staying in B-Mode")
             elif s["mode"] == "alternate" or (pend and pend["kind"] == "switch"):
-                note(s, "Already switched (or armed); nothing to do")
+                note(s, "Already in B-Mode (or about to be); nothing to do")
             else:
                 pair, role = core.find_pair(cfg["pairs"], info["playlist"])
                 if info["playing"] and role == "normal":
@@ -419,8 +419,8 @@ def do_request(action, timing, origin):
                     if p:
                         s["pair"] = p["normal"]
                         run_presets(p["switchPresets"])
-                    note(s, "Alternate mode on. %s" % (
-                        "The alternate playlist will be used when the show starts." if cfg["stayAlternate"]
+                    note(s, "B-Mode on. %s" % (
+                        "The B-Mode playlist will be used when the show starts." if cfg["stayAlternate"]
                         else "Nothing to switch right now."))
         elif action == "return":
             if cfg["returnMode"] == "manual" and auto:
@@ -428,12 +428,12 @@ def do_request(action, timing, origin):
             elif cfg["returnMode"] == "auto" and not auto:
                 note(s, "Manual return ignored: return mode is Automatic only")
             elif pend and pend["kind"] == "switch":
-                disarm(s, "Switch cancelled before it happened")
+                disarm(s, "B-Mode cancelled before it started")
             elif s["mode"] != "alternate":
-                note(s, "Not switched; nothing to return from")
+                note(s, "Already in A-Mode; nothing to return from")
             elif auto and origin != "auto-hold" and (s.get("holdUntil") or 0) > NOW():
                 s["returnRequested"] = True
-                note(s, "Return requested; waiting out the minimum hold until %s" %
+                note(s, "Return to A-Mode requested; waiting out the minimum hold until %s" %
                      time.strftime("%H:%M", time.localtime(s["holdUntil"])))
                 spawn("holdwait")
             else:
@@ -445,7 +445,7 @@ def do_request(action, timing, origin):
                     if p:
                         run_presets(p["returnPresets"])
                     s.update(mode="normal", holdUntil=None, returnRequested=False, pending=None)
-                    note(s, "Alternate mode off")
+                    note(s, "Back in A-Mode")
         save_state(s)
 
 
@@ -456,7 +456,7 @@ def do_cancel():
         if s.get("pending"):
             disarm(s, "Cancelled")
         else:
-            note(s, "Nothing armed to cancel")
+            note(s, "Nothing pending to cancel")
         save_state(s)
 
 
@@ -470,13 +470,13 @@ def do_event():
             pair, _ = core.find_pair(cfg["pairs"], p["src"])
             if name == p["dst"] and pair:
                 complete(cfg, s, p["kind"], pair)
-                note(s, ("Switched to %s at '%s'" if p["kind"] == "switch" else "Returned to %s at '%s'")
+                note(s, ("B-Mode: now playing %s at '%s'" if p["kind"] == "switch" else "A-Mode: now playing %s at '%s'")
                      % (p["dst"], p.get("target", "")))
             elif info["playing"] and name not in (p["src"], HANDOFF):
-                disarm(s, "Armed switch dropped: %s was started instead" % name)
+                disarm(s, "Pending mode change dropped: %s was started instead" % name)
             elif not info["playing"] and NOW() - p.get("armedAt", 0) > 5:
                 s["pending"] = None
-                note(s, "Armed switch dropped: the show stopped")
+                note(s, "Pending mode change dropped: the show stopped")
         elif p and p.get("waiting") and name == p["src"]:
             pair, _ = core.find_pair(cfg["pairs"], p["src"])
             s["pending"] = None
@@ -494,7 +494,7 @@ def do_event():
                 command("Start Playlist At Item", pair["alternate"], 1,
                         "true" if info["repeat"] else "false", "false", "false")
                 s["pair"] = pair["normal"]
-                note(s, "Show started in alternate mode: playing %s" % pair["alternate"])
+                note(s, "Show started in B-Mode: playing %s" % pair["alternate"])
 
         # A different scheduled playlist took over: the end we were enforcing is moot.
         if s.get("schedEnd") and info["scheduled"]:
@@ -517,12 +517,12 @@ def do_startup():
         restore_saved_fade(s)
         if s.get("pending"):
             s["pending"] = None             # fppd restarted: the inserted helper is gone
-            note(s, "fppd restarted; the armed switch was dropped")
+            note(s, "fppd restarted; the pending mode change was dropped")
         if s["mode"] == "alternate":
             p = single_pair(cfg, s)
             if p:
                 run_presets(p["switchPresets"])
-                note(s, "fppd restarted in alternate mode; re-applied switch presets")
+                note(s, "fppd restarted in B-Mode; re-applied the B-Mode presets")
         if s.get("returnRequested"):
             spawn("holdwait")
         if s.get("schedEnd"):
@@ -580,7 +580,7 @@ def do_endwatch():
             pair, _ = core.find_pair(cfg["pairs"], info["playlist"])
             if info["playing"] and not info["scheduled"] and (pair or info["playlist"] == HANDOFF):
                 if s.get("pending"):
-                    disarm(s, "Armed switch dropped at the schedule's end")
+                    disarm(s, "Pending mode change dropped at the schedule's end")
                 st = int(se.get("stopType") or 0)
                 if st == 1:
                     command("Stop Now")

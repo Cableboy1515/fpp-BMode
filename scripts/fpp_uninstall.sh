@@ -1,5 +1,5 @@
 #!/bin/bash
-# fpp-PlaylistSwap uninstall. Safe to run more than once; never fails.
+# fpp-BMode uninstall. Safe to run more than once; never fails.
 : "${FPPDIR:=/opt/fpp}"
 . "${FPPDIR}/scripts/common"
 
@@ -13,7 +13,7 @@ if [ "${FPP_PLUGIN_REINSTALL:-0}" != "1" ]; then
 	fi
 	# Stop any sleeper (hold timer / schedule-end watcher) this plugin started.
 	pkill -f "${PLUGIN_DIR}/lib/swap.py" 2>/dev/null || true
-	rm -rf "${MEDIADIR}/plugindata/fpp-PlaylistSwap"
-	rm -f "${MEDIADIR}/config/plugin.fpp-PlaylistSwap.json"
+	rm -rf "${MEDIADIR}/plugindata/fpp-BMode"
+	rm -f "${MEDIADIR}/config/plugin.fpp-BMode.json"
 fi
 exit 0

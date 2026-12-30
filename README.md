@@ -1,9 +1,12 @@
-# fpp-PlaylistSwap: Playlist Swap for Falcon Player
+# fpp-BMode: B-Mode for Falcon Player
 
-Switch your show between **paired playlists** on demand. A typical pair is your
-normal Christmas playlist and a "weather" version that uses flood lights instead
-of the projector. The switch lands on the matching song, can turn elements off
-and back on, and can switch back by hand or automatically.
+Theme parks give their big attractions a **B-Mode**: an alternate show that runs
+when a major element fails or the weather turns, so the show goes on. This
+plugin does the same for your light show. Each **A-Mode** playlist (your normal
+show) gets a paired **B-Mode** playlist, such as a version that uses flood
+lights instead of the projector. On demand, the show switches over at the
+matching song, turns elements off and back on, and returns to A-Mode by hand or
+automatically.
 
 ## Features
 
@@ -19,20 +22,20 @@ and back on, and can switch back by hand or automatically.
   song that is. It skips pauses and disabled entries, picks the nearest copy
   when a song appears twice, and wraps when the playlist repeats. Shuffled
   playlists start at a random item.
-* **On switch / on return actions:** any FPP Command Presets, run in order. Use
+* **Entering B-Mode / returning to A-Mode actions:** any FPP Command Presets, run in order. Use
   them for overlay masks, GPIO relays, smart plugs (MQTT or URL), port power and
   so on. See the page's Help section for which one fits your wiring.
 * **Switching back:** manual, automatic or either, with a minimum hold time so
-  gusty conditions don't flip back and forth. An automatic *switch* request
+  gusty conditions don't flip back and forth. An automatic *Enter B-Mode* request
   during the hold cancels a queued automatic return.
-* **Stays switched for the next show** (optional). If the scheduler starts a
-  normal playlist while you're switched, its alternate plays instead.
+* **Stays in B-Mode for the next show** (optional). If the scheduler starts an
+  A-Mode playlist while you're in B-Mode, its B-Mode playlist plays instead.
 * **Enforces the schedule's end time.** A playlist started this way is "manual",
   so FPP's scheduler would no longer stop it. The plugin records the original
   end time and stop type (graceful, hard or after loop) and stops the show
   itself.
 * **Survives restarts.** If fppd restarts mid-fade, the volume and brightness
-  are restored. If it restarts while switched, the *on switch* presets run
+  are restored. If it restarts in B-Mode, the *entering B-Mode* presets run
   again, because FPP resets overlay states on restart.
 
 ## Triggers
@@ -42,24 +45,24 @@ inputs, the scheduler, playlists, the API, MQTT):
 
 | Command | Args |
 |---|---|
-| `PlaylistSwap - Switch to Alternate` | timing `Default` / `End of song` / `Now`, origin `Manual` / `Auto` |
-| `PlaylistSwap - Return to Normal` | same |
-| `PlaylistSwap - Toggle` | timing (good for a single button) |
-| `PlaylistSwap - Cancel` | none |
+| `B-Mode - Enter B-Mode` | timing `Default` / `End of song` / `Now`, origin `Manual` / `Auto` |
+| `B-Mode - Return to A-Mode` | same |
+| `B-Mode - Toggle` | timing (good for a single button) |
+| `B-Mode - Cancel` | none |
 
 From Home Assistant, publish to `falcon/player/<hostname>/set/command`:
 
 ```json
-{"command": "PlaylistSwap - Switch to Alternate", "args": ["End of song", "Auto"]}
+{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto"]}
 ```
 
 ## How the end-of-song switch works
 
 ```
-request ─▶ swap.py works out the target row in Playlist B
-          ─▶ writes helper playlist "_PlaylistSwap_Handoff":
+request ─▶ swap.py works out the target row in the B-Mode playlist
+          ─▶ writes helper playlist "_BMode_Handoff":
                 [Trigger Command Preset …] + [Start Playlist At Item B,row]
-          ─▶ FPP command: Insert Playlist After Current (_PlaylistSwap_Handoff)
+          ─▶ FPP command: Insert Playlist After Current (_BMode_Handoff)
 
 current song ends ─▶ fppd runs the helper: presets, then starts B at the row
                      (fppd defers a start issued from a command entry until the
@@ -85,14 +88,14 @@ back in.
 
 ## Notes
 
-* Leave `_PlaylistSwap_Handoff` alone. It's rewritten on every switch and
+* Leave `_BMode_Handoff` alone. It's rewritten on every switch and
   removed on uninstall.
 * *Start Playlist At Item* can only target top-level rows. Songs inside a
   sub-playlist of the *target* playlist count as not present for matching.
   The playlist you switch *from* can use sub-playlists freely.
-* Log: `logs/plugin-fpp-PlaylistSwap.log`. Settings:
-  `config/plugin.fpp-PlaylistSwap.json`. State:
-  `plugindata/fpp-PlaylistSwap/state.json`.
+* Log: `logs/plugin-fpp-BMode.log`. Settings:
+  `config/plugin.fpp-BMode.json`. State:
+  `plugindata/fpp-BMode/state.json`.
 
 ## License
 

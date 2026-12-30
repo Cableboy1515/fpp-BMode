@@ -1,5 +1,5 @@
 #!/bin/bash
-# fpp-PlaylistSwap install. Safe to run repeatedly (Reinstall All / updates).
+# fpp-BMode install. Safe to run repeatedly (Reinstall All / updates).
 # FPP 10: no restartFlag needed - with a callbacks script present the Plugin
 # Manager loads the plugin, and its commands, live (guidelines §2.8).
 set -e
@@ -7,8 +7,8 @@ set -e
 . "${FPPDIR}/scripts/common"
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-DATA="${MEDIADIR}/plugindata/fpp-PlaylistSwap"
-LOG="${LOGDIR}/plugin-fpp-PlaylistSwap.log"
+DATA="${MEDIADIR}/plugindata/fpp-BMode"
+LOG="${LOGDIR}/plugin-fpp-BMode.log"
 
 # python3 ships on the FPP image; guarded fallback for a hand-built Debian install.
 command -v python3 >/dev/null 2>&1 || apt-get install -y python3

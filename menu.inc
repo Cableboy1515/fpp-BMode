@@ -2,7 +2,7 @@
 # One entry, under Content Setup. Help is on the same page (guidelines §9.1).
 $menuEntries = array(
 	array(
-		'text' => 'Playlist Swap',
+		'text' => 'B-Mode',
 		'type' => 'content',
 		'page' => 'content.php',
 		'wrap' => 1

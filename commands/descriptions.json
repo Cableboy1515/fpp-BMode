@@ -1,8 +1,8 @@
 [
 	{
-		"name": "PlaylistSwap - Switch to Alternate",
+		"name": "B-Mode - Enter B-Mode",
 		"script": "switch.sh",
-		"description": "Switch the running playlist to its alternate (e.g. weather) playlist at the matching song.",
+		"description": "Switch the show to its B-Mode playlist (e.g. weather or a failed element) at the matching song.",
 		"args": [
 			{ "name": "timing", "type": "string", "description": "When", "optional": true,
 			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
@@ -12,9 +12,9 @@
 		]
 	},
 	{
-		"name": "PlaylistSwap - Return to Normal",
+		"name": "B-Mode - Return to A-Mode",
 		"script": "return.sh",
-		"description": "Switch back from the alternate playlist to the normal playlist at the matching song.",
+		"description": "Switch back from the B-Mode playlist to the normal A-Mode playlist at the matching song.",
 		"args": [
 			{ "name": "timing", "type": "string", "description": "When", "optional": true,
 			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
@@ -23,18 +23,18 @@
 		]
 	},
 	{
-		"name": "PlaylistSwap - Toggle",
+		"name": "B-Mode - Toggle",
 		"script": "toggle.sh",
-		"description": "Switch to the alternate playlist, or back if already switched. Handy for a single GPIO button.",
+		"description": "Enter B-Mode, or return to A-Mode if already in B-Mode. Handy for a single GPIO button.",
 		"args": [
 			{ "name": "timing", "type": "string", "description": "When", "optional": true,
 			  "contents": ["Default", "End of song", "Now"], "default": "Default" }
 		]
 	},
 	{
-		"name": "PlaylistSwap - Cancel",
+		"name": "B-Mode - Cancel",
 		"script": "cancel.sh",
-		"description": "Cancel a switch or return that is armed but has not happened yet.",
+		"description": "Cancel a mode change that is pending but has not happened yet.",
 		"args": []
 	}
 ]

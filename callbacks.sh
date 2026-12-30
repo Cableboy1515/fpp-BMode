@@ -1,13 +1,13 @@
 #!/bin/bash
 #
-# fpp-PlaylistSwap callbacks. fppd waits for this script on its main loop,
+# fpp-BMode callbacks. fppd waits for this script on its main loop,
 # so it only starts the controller detached and returns.
 #
 #   callbacks.sh --list
 #   callbacks.sh --type playlist --data JSON
 #   callbacks.sh --type lifecycle startup|shutdown
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="fpp-PlaylistSwap"
+REPO="fpp-BMode"
 : "${MEDIADIR:=/home/fpp/media}"
 export MEDIADIR
 
