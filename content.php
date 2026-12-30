@@ -648,7 +648,7 @@
     function loadDiscovery(show) {
         return $.ajax({ url: API + 'discover', dataType: 'json', timeout: 35000 }).done(function (d) {
             disc = d && !d.error ? d : { models: [], controllers: [], remotes: [], errors: [d && d.error || 'unknown error'] };
-            renderElements();
+            if (cfg) { renderElements(); }
             if (show) { renderDiscover(); }
         });
     }
