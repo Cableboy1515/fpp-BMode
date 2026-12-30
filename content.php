@@ -672,6 +672,21 @@
         return (s.tripped ? 'TRIGGERED' + (s.ack ? ' (handled)' : '') + ' \u00b7 ' : 'OK \u00b7 ') + v + (s.lastCheck ? ' \u00b7 ' + hhmm(s.lastCheck) : '');
     }
 
+    var UNITS = { wind_gust: ' mph', wind_speed: ' mph', rain_chance: '%', snowfall: ' in' };
+    var WHAT = { wind_gust: 'highest gust', wind_speed: 'highest sustained wind', rain_chance: 'highest chance of rain', snowfall: 'total snowfall' };
+    function testText(r, x) {
+        var u = UNITS[r.type] || '', when = '';
+        if (x.window) { when = x.windowGuessed ? ' in the next 4 hours (no show scheduled soon)' : ' between ' + hhmm(x.window[0]) + ' and ' + hhmm(x.window[1]); }
+        var t;
+        if (x.triggered === null || x.triggered === undefined) { t = 'Could not tell'; }
+        else if (x.enter !== null && x.enter !== undefined && x.value !== null && x.value !== undefined) {
+            t = (x.triggered ? 'Would trigger: ' : 'Would not trigger: ') + 'forecast ' + (WHAT[r.type] || 'value') + ' is ' + x.value + u + when +
+                '; this trigger fires at ' + x.enter + u + '.';
+        } else {
+            t = (x.triggered ? 'Would trigger' : 'Would not trigger') + (x.value !== null && x.value !== undefined && x.value !== '' ? ' (' + x.value + ')' : '') + '.';
+        }
+        return t + (x.error ? ' ' + x.error : '');
+    }
     function renderRules() {
         var box = document.getElementById('fppBM_rules');
         box.textContent = '';
@@ -688,9 +703,7 @@
                 result.textContent = 'Checking\u2026';
                 $.ajax({ url: API + 'check/' + encodeURIComponent(r.id), method: 'POST', dataType: 'json', timeout: 45000 })
                     .done(function (x) {
-                        result.textContent = x.error && x.triggered === undefined ? x.error
-                            : (x.triggered ? 'Would trigger' : (x.triggered === false ? 'Would not trigger' : 'Unknown')) +
-                              (x.value !== null && x.value !== undefined ? ' (' + x.value + ')' : '') + (x.error ? ' \u2014 ' + x.error : '');
+                        result.textContent = x.error && x.triggered === undefined ? x.error : testText(r, x);
                     }).fail(function (x) { result.textContent = 'Test failed (HTTP ' + x.status + ')'; });
             });
             var rTitle = el('strong', { text: r.name || 'New condition' });

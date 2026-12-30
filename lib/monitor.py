@@ -403,14 +403,17 @@ def check_once(rule_id):
         return {"error": "No such rule (save first?)"}
     info = C.status_info(C.get_status())
     window = compute_window(cfg, info, C.load_state())
+    guessed = False
     if core.RULE_TYPES[rule["type"]][0] == "weather":
         if not cfg["weatherEnabled"]:
             return {"error": "Weather is turned off"}
         if not window:
             window = (C.NOW(), C.NOW() + 4 * 3600)
+            guessed = True
         fetch_weather(cfg, force=True)
     cond, value, err = run_check(rule, info, window)
     if rule["type"] in core.NUMERIC_RULES and value is not None:
         cond = value >= rule["params"]["enter"]
     return {"rule": rule["name"], "triggered": cond, "value": value, "error": err,
-            "window": [int(window[0]), int(window[1])] if window else None}
+            "enter": rule["params"].get("enter") if rule["type"] in core.NUMERIC_RULES else None,
+            "window": [int(window[0]), int(window[1])] if window else None, "windowGuessed": guessed}
