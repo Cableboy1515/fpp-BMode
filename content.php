@@ -19,6 +19,7 @@
     <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="settings"><i class="fas fa-cog d-none d-sm-inline"></i> Settings</button></li>
   </ul>
   <div role="tabpanel" data-pane="status" class="d-none">
+  <div id="fppBM_checklist" class="card mb-3 d-none"></div>
   <p class="small text-body-secondary mb-3">
     <strong>B-Mode</strong> is what theme parks call the backup version of an attraction that runs when a key effect fails
     or the weather turns, so the show goes on. Here, <em>triggers</em> (an offline controller, a forecast, a button)
@@ -93,12 +94,10 @@
         <strong>models</strong> straight from FPP, or a <strong>custom</strong> element for things FPP doesn't know about (a projector
         Pi, an inflatable on a smart plug). Linked models can be blacked out automatically, and linked hardware is checked so B-Mode
         notices when it goes offline.</p>
+      <div id="fppBM_nextBanner" class="alert alert-info d-none" role="status"></div>
       <div id="fppBM_discover" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_elements"></div>
-      <div class="mt-3" style="max-width:24rem"><div class="row g-2 mb-2">
-            <label class="col-6 col-form-label" for="fppBM_checkSeconds">Device checks every</label>
-            <div class="col-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_checkSeconds" data-key="checkSeconds" min="10" max="300"><span class="input-group-text">s</span></div></div>
-          </div></div>
+      <div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link" data-goto="setup" data-sec-go="shows">Next: Shows <i class="fas fa-arrow-right"></i></button></div>
     </div>
   </details>
 
@@ -120,16 +119,21 @@
       <h3 class="h6 mt-3 mb-1">What plays when</h3>
       <p class="small text-body-secondary mb-2">Worked out from your elements and shows (including unsaved changes). Rows in yellow have no playlist of their own.</p>
       <div id="fppBM_coverage"></div>
+      <div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link" data-goto="triggers">Next: Triggers <i class="fas fa-arrow-right"></i></button></div>
     </div>
   </details>
 
   </div>
   <div role="tabpanel" data-pane="triggers" class="d-none">
-  <p class="small text-body-secondary">What takes elements out: their own offline checks, weather and FPP warnings, and you.</p>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <p class="small text-body-secondary mb-0 me-auto">What takes elements out: their own offline checks, weather and FPP warnings, and you.</p>
+    <button type="button" class="btn btn-primary btn-sm" id="fppBM_addRule"><i class="fas fa-plus"></i> Add trigger</button>
+  </div>
+  <div id="fppBM_ruleChooser" class="border rounded p-2 mb-3 d-none"></div>
   <details class="card mb-3" data-sec="offline" open>
     <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Offline checks <span class="badge text-bg-secondary ms-1" id="fppBM_countOffline"></span></h2></summary>
     <div class="card-body">
-      <p class="small text-body-secondary">Each element's own check that its hardware is reachable. Set them up on the element under Setup.</p>
+      <p class="small text-body-secondary">Watch an element's hardware and take it out when it stops answering. The hardware itself (address, type) is set on the element under Setup.</p>
       <div id="fppBM_offline"></div>
     </div>
   </details>
@@ -140,13 +144,11 @@
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_rules">Expand all</button>
         <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_rules">Collapse all</button>
-        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add trigger</button>
       </div>
     </summary>
     <div class="card-body">
       <p class="small text-body-secondary">Forecasts and FPP warnings that take elements out. Checked only during the show window (from the lead time
         before a scheduled show until it ends).</p>
-      <div id="fppBM_ruleChooser" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_rules"></div>
     </div>
   </details>
@@ -169,6 +171,11 @@
             <label class="col-sm-6 col-form-label" for="fppBM_weatherMinutes">Refresh the forecast every</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_weatherMinutes" data-key="weatherMinutes" min="10" max="120"><span class="input-group-text">min</span></div></div>
           </div>
+          <div class="row g-2 mt-2">
+            <label class="col-sm-6 col-form-label" for="fppBM_checkSeconds">Device checks every</label>
+            <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_checkSeconds" data-key="checkSeconds" min="10" max="300"><span class="input-group-text">s</span></div></div>
+          </div>
+
       </div>
     </div>
   </details>
@@ -316,6 +323,7 @@
     };
     var HOST_TYPES = [['none', 'No check'], ['fpp_output', 'FPP output controller (FPP pings it)'], ['fpp_remote', 'Remote FPP player'],
         ['wled', 'WLED device'], ['ping', 'Ping an address'], ['tcp', 'Port is open'], ['http', 'Web page answers']];
+    HOST_TYPES[0][1] = 'None (can\u2019t be checked)';
     var disc = null;   // what FPP knows (Add from FPP)
     var openState = {};
     try { openState = JSON.parse(localStorage.getItem('fppBM.open') || '{}') || {}; } catch (e) { openState = {}; }
@@ -348,13 +356,13 @@
         Object.keys(attrs || {}).forEach(function (k) {
             if (k === 'text') { e.textContent = attrs[k]; } else if (k === 'class') { e.className = attrs[k]; }
             else if (k === 'on') { Object.keys(attrs.on).forEach(function (ev) { e.addEventListener(ev, attrs.on[ev]); }); }
-            else { e.setAttribute(k, attrs[k]); }
+            else if (attrs[k] !== null && attrs[k] !== undefined) { e.setAttribute(k, attrs[k]); }
         });
         (kids || []).forEach(function (c) { if (c) { e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); } });
         return e;
     }
     function opt(v, label, sel) { var o = el('option', { value: v, text: label || v }); if (sel) { o.selected = true; } return o; }
-    function markDirty() { dirty = true; $('#fppBM_dirty').text('Unsaved changes'); saveBarVis(); if (cfg) { renderCoverage(); renderOffline(); } }
+    function markDirty() { dirty = true; $('#fppBM_dirty').text('Unsaved changes'); saveBarVis(); if (cfg) { renderCoverage(); } }
     function fmtTime(t) { return new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
     function hhmm(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function field(label, control, help) {
@@ -473,7 +481,7 @@
         var h = e.host, rows = [];
         var t = select(h, 'type', HOST_TYPES);
         t.addEventListener('change', rerender);
-        rows.push(field('Check that it\u2019s online', t));
+        rows.push(field('Hardware (how to reach it)', t));
         if (h.type === 'http') {
             rows.push(field('URL', input(h, 'url', 'url', { placeholder: 'http://192.168.1.20:8000/health' }), 'A page that only answers when the software is running is best.'));
             if (h.expectStatus === undefined) { h.expectStatus = 200; }
@@ -506,25 +514,37 @@
                         on: { click: function () { e.host = { type: 'fpp_output', address: a }; markDirty(); rerender(); } } })]));
             }
         }
-        if (h.type !== 'none') {
-            var hl = e.health;
-            var act = select(hl, 'action', [['ask', 'Ask me'], ['auto', 'Take it out automatically, then notify'], ['notify', 'Notify only']]);
-            act.addEventListener('change', rerender);
-            var en = check(hl, 'enabled', 'Act when it goes offline');
-            en.querySelector('input').addEventListener('change', rerender);
-            rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [en]));
-            if (!hl.enabled) { return rows; }
-            rows.push(field('When it goes offline', act));
-            if (hl.action === 'ask') {
-                rows.push(field('Wait for an answer (min)', input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 })));
-                rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [check(hl, 'askAutoSwitch', 'If there is no answer, take it out anyway')]));
-            }
-            rows.push(field('Must be back online for (min)', input(hl, 'clearMinutes', 'number', { min: 0, max: 240 })));
-            if (hl.action !== 'notify') {
-                rows.push(field('When it\u2019s back', select(hl, 'onClear', [['auto', 'Bring it back automatically'], ['ask', 'Ask me first'], ['stay', 'Keep it out until I bring it back']])));
-            }
+        return rows;
+    }
+
+    // Offline check settings (edited on the Triggers tab).
+    function healthEditor(e, rerender) {
+        var hl = e.health, rows = [];
+        var act = select(hl, 'action', [['ask', 'Ask me'], ['auto', 'Take it out automatically, then notify'], ['notify', 'Notify only']]);
+        act.addEventListener('change', rerender);
+        rows.push(field('When it goes offline', act));
+        if (hl.action === 'ask') {
+            rows.push(field('Wait for an answer (min)', input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 })));
+            rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [check(hl, 'askAutoSwitch', 'If there is no answer, take it out anyway')]));
+        }
+        rows.push(field('Must be back online for (min)', input(hl, 'clearMinutes', 'number', { min: 0, max: 240 })));
+        if (hl.action !== 'notify') {
+            rows.push(field('When it\u2019s back', select(hl, 'onClear', [['auto', 'Bring it back automatically'], ['ask', 'Ask me first'], ['stay', 'Keep it out until I bring it back']])));
         }
         return rows;
+    }
+    var ACT = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' };
+    function checkLine(e) {
+        if (!e.host || e.host.type === 'none') { return null; }
+        var hv = elementHealth(e.id);
+        var c = controllerOf(e);
+        var txt = e.health.enabled ? 'Offline check: on \u00b7 ' + (ACT[e.health.action] || e.health.action)
+            : (c && c.health.enabled ? 'Offline check: uses ' + c.name + '\u2019s check' : 'Offline check: off');
+        return el('div', { class: 'd-flex flex-wrap align-items-center gap-2 bg-body-tertiary rounded px-2 py-1 mt-2 small' }, [
+            el('i', { class: 'fas fa-plug' }),
+            el('span', { text: txt }),
+            e.health.enabled ? el('span', { class: hv && hv.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary', 'data-health': e.id, text: hv || 'not checked yet' }) : null,
+            el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 ms-auto', on: { click: function () { editCheck(e); } } }, ['Triggers ', el('i', { class: 'fas fa-arrow-right' })])]);
     }
 
     function renderElements() {
@@ -566,6 +586,8 @@
                         check(oo, 'blackoutNow', 'Black them out right away, without waiting for the song to end')])
                 ]));
                 c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
+                var cl = checkLine(e);
+                if (cl) { c.appendChild(cl); }
                 if (hosted.length) {
                     c.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Items on this controller (out with it): ' +
                         hosted.map(function (x) { return x.name; }).join(', ') }));
@@ -600,7 +622,7 @@
         var have = function (pred) { return cfg.elements.some(pred); };
         function addBtn(added, make) {
             return el('button', { type: 'button', class: 'btn btn-sm ' + (added ? 'btn-outline-secondary' : 'btn-outline-primary'), text: added ? 'Added' : 'Add',
-                on: { click: function () { if (!added) { cfg.elements.push(make()); markDirty(); renderAll(); renderDiscover(); } } } });
+                on: { click: function () { if (!added) { var ne = make(); cfg.elements.push(ne); noteAdded(ne.name); markDirty(); renderAll(); renderDiscover(); } } } });
         }
         function section(title, help, rows) {
             box.appendChild(el('h3', { class: 'h6 mt-2 mb-1', text: title }));
@@ -827,24 +849,69 @@
         var box = document.getElementById('fppBM_offline');
         if (!box) { return; }
         box.textContent = '';
-        var list = cfg.elements.filter(hasCheck);
-        $('#fppBM_countOffline').text(list.length || '');
-        if (!list.length) {
-            box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No offline checks. Turn on \u201cAct when it goes offline\u201d on an element in Setup.' }));
-            return;
-        }
-        var act = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' };
         var htype = {};
         HOST_TYPES.forEach(function (h) { htype[h[0]] = h[1]; });
-        list.forEach(function (e) {
-            var hv = elementHealth(e.id);
-            box.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 border-bottom py-2' }, [
-                el('strong', { text: e.name }),
-                el('span', { class: 'small text-body-secondary', text: (htype[e.host.type] || e.host.type) + ' \u00b7 ' + (act[e.health.action] || e.health.action) }),
-                el('span', { class: 'small ' + (hv && hv.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hv || 'not checked yet' }),
-                el('button', { type: 'button', class: 'btn btn-sm btn-link ms-auto p-0', text: 'Edit',
-                    on: { click: function () { editElement(e); } } })]));
+        var withHw = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none'; });
+        var noHw = cfg.elements.filter(function (e) { return !e.host || e.host.type === 'none'; });
+        $('#fppBM_countOffline').text(cfg.elements.filter(hasCheck).length || '');
+        if (!cfg.elements.length) {
+            box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'Add elements under Setup first.' }));
+            return;
+        }
+        withHw.forEach(function (e) {
+            var key = 'off:' + e.id;
+            var row = null;
+            function rerender() { var fresh = build(); row.replaceWith(fresh); row = fresh; }
+            function build() {
+                var hv = elementHealth(e.id);
+                var ctl = controllerOf(e);
+                var sw = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', 'aria-label': 'Check ' + (e.name || 'element') + ' for offline' });
+                sw.checked = !!e.health.enabled;
+                sw.addEventListener('click', function (ev) { ev.stopPropagation(); });
+                sw.addEventListener('change', function () {
+                    e.health.enabled = sw.checked;
+                    openState[key] = sw.checked;
+                    markDirty(); rerender();
+                });
+                var takes = [e.name];
+                if (e.kind === 'controller') { hostedItems(e).forEach(function (x) { takes.push(x.name); }); }
+                var sub = e.health.enabled ? (htype[e.host.type] || e.host.type) + ' \u00b7 ' + (ACT[e.health.action] || e.health.action)
+                    : (ctl && ctl.health.enabled ? 'uses ' + ctl.name + '\u2019s check' : 'off');
+                var d = el('details', { class: 'border rounded mb-2 fppBM-item', 'data-key': key });
+                d.open = e.health.enabled && !!openState[key];
+                d.appendChild(el('summary', { class: 'd-flex flex-wrap align-items-center gap-2' }, [
+                    el('i', { class: 'fas fa-chevron-right fppBM-chev' }),
+                    el('div', { class: 'form-check form-switch mb-0' }, [sw]),
+                    el('strong', { text: e.name }),
+                    el('span', { class: 'small text-body-secondary', text: sub }),
+                    e.health.enabled ? el('span', { class: 'small ' + (hv && hv.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hv || 'not checked yet' }) : null]));
+                var body = el('div', { class: 'p-2' });
+                if (e.health.enabled) {
+                    body.appendChild(el('div', { class: 'row g-2' }, healthEditor(e, rerender)));
+                } else {
+                    body.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'Turn the switch on to watch this element.' }));
+                }
+                body.appendChild(el('div', { class: 'small text-body-secondary mt-2' }, [
+                    'Takes out ' + takes.join(', ') + ' \u00b7 ' + (htype[e.host.type] || e.host.type) + ' ' + (e.host.address || e.host.url || '') + ' \u00b7 ',
+                    el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 align-baseline', text: 'Edit element', on: { click: function () { editElement(e); } } })]));
+                d.appendChild(body);
+                d.addEventListener('toggle', function () { openState[key] = d.open; saveOpen(); });
+                return d;
+            }
+            row = build();
+            box.appendChild(row);
         });
+        noHw.forEach(function (e) {
+            box.appendChild(el('div', { class: 'border border-dashed rounded mb-2 p-2 small text-body-secondary', style: 'border-style:dashed !important' }, [
+                el('strong', { class: 'text-body', text: e.name }), ': no hardware to check \u00b7 ',
+                el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 align-baseline', text: 'Add how to reach it', on: { click: function () { editElement(e); } } })]));
+        });
+    }
+    function editCheck(e) {
+        showTab('triggers');
+        openSec('offline');
+        var d = document.querySelector('#fppBM_offline details[data-key="off:' + e.id + '"]');
+        if (d) { if (e.health.enabled) { d.open = true; } d.scrollIntoView({ block: 'start' }); }
     }
     function editElement(e) {
         showTab('setup');
@@ -950,9 +1017,19 @@
         try { localStorage.setItem('fppBM.tab', name); } catch (e) { /* storage unavailable */ }
         if (history.replaceState) { history.replaceState(null, '', location.pathname + location.search + '#' + name); }
         saveBarVis();
+        if (cfg) {
+            if (name === 'setup') { renderElements(); }
+            if (name === 'triggers') { renderOffline(); }
+        }
     }
     $(document).on('click', '#fppBM_tabs .nav-link', function () { showTab(this.getAttribute('data-tab')); });
-    $(document).on('click', '#fppBM [data-goto]', function (ev) { ev.preventDefault(); showTab(this.getAttribute('data-goto')); });
+    $(document).on('click', '#fppBM [data-goto]', function (ev) {
+        ev.preventDefault();
+        showTab(this.getAttribute('data-goto'));
+        var sec = this.getAttribute('data-sec-go');
+        if (sec) { openSec(sec); var d = document.querySelector('#fppBM details[data-sec="' + sec + '"]'); if (d) { d.scrollIntoView({ block: 'start' }); } }
+        else { window.scrollTo(0, document.getElementById('fppBM').offsetTop); }
+    });
     (function () {
         var want = (location.hash || '').replace('#', '');
         if (new URLSearchParams(location.search).get('q')) { want = 'status'; }
@@ -985,7 +1062,30 @@
             .always(function () { setTimeout(function () { refresh(false, true); }, 1500); });
     }
 
+    function renderChecklist(c) {
+        var box = document.getElementById('fppBM_checklist');
+        var hasEl = (c.elements || []).length > 0;
+        var hasShow = (c.shows || []).some(function (sh) { return sh.aMode && (sh.bModes || []).some(function (b) { return b.playlist && (b.omits || []).length; }); });
+        var hasTrig = (c.rules || []).length > 0 || (c.elements || []).some(hasCheck);
+        box.textContent = '';
+        box.classList.toggle('d-none', hasEl && hasShow && hasTrig);
+        if (hasEl && hasShow && hasTrig) { return; }
+        function item(done, text, tab, sec) {
+            return el('li', { class: 'd-flex align-items-center gap-2 mb-1' }, [
+                el('i', { class: done ? 'far fa-check-circle text-success' : 'far fa-circle text-body-secondary' }),
+                el('span', { class: done ? 'text-body-secondary' : '', text: text }),
+                done ? null : el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': tab, 'data-sec-go': sec || null, text: 'Go' })]);
+        }
+        box.appendChild(el('div', { class: 'card-body' }, [
+            el('h2', { class: 'h6', text: 'Finish setting up B-Mode' }),
+            el('ul', { class: 'list-unstyled mb-0' }, [
+                item(hasEl, 'Add the elements that might need to sit out', 'setup', 'elements'),
+                item(hasShow, 'Add a show with a B-Mode playlist that leaves something out', 'setup', 'shows'),
+                item(hasTrig, 'Add a trigger (an offline check, weather or an FPP warning)', 'triggers')])]));
+    }
+
     function renderStatus(r) {
+        renderChecklist(r.config);
         var s = r.state || {}, names = {};
         (r.config.elements || []).forEach(function (e) { names[e.id] = e.name; });
         var out = {};
@@ -1123,6 +1223,7 @@
     $('#fppBM_addShow').on('click', function () { cfg.shows.push({ aMode: '', bModes: [{ playlist: '', omits: [] }] }); openSec('shows'); renderShows(); markDirty(); });
     // Add trigger: pick what kind first, then name it and set it up.
     var TRIGGER_CHOICES = [
+        ['offline', 'fa-plug', 'Element goes offline', 'A controller, player or device stops answering. Pick which element.', ''],
         ['wind_gust', 'fa-wind', 'Wind gusts', 'Gusts in the forecast during the show. Good for a mega tree or inflatables.', 'High wind'],
         ['wind_speed', 'fa-wind', 'Steady wind', 'Sustained wind speed in the forecast.', 'Steady wind'],
         ['rain_chance', 'fa-cloud-rain', 'Rain', 'Chance of rain during the show.', 'Rain'],
@@ -1139,7 +1240,7 @@
             el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
         var row = el('div', { class: 'row g-2' });
         TRIGGER_CHOICES.forEach(function (c) {
-            var wx = c[0] !== 'warning_text';
+            var wx = c[0] !== 'warning_text' && c[0] !== 'offline';
             row.appendChild(el('div', { class: 'col-12 col-sm-6 col-xl-4' }, [
                 el('button', { type: 'button', class: 'list-group-item list-group-item-action border rounded w-100 h-100 text-start p-2', on: { click: function () { addTrigger(c); } } }, [
                     el('div', { class: 'fw-semibold' }, [el('i', { class: 'fas ' + c[1] + ' me-2' }), c[2]]),
@@ -1148,6 +1249,7 @@
         box.appendChild(row);
     }
     function addTrigger(c) {
+        if (c[0] === 'offline') { return chooseOffline(); }
         var r = { name: c[4], enabled: true, type: c[0], params: {}, elements: [], action: 'ask',
                   askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' };
         cfg.rules.push(r);
@@ -1162,9 +1264,52 @@
             if (nameIn) { nameIn.focus(); nameIn.select(); }
         }
     }
+    // "Element goes offline": pick the element, then its check is switched on.
+    function chooseOffline() {
+        var box = document.getElementById('fppBM_ruleChooser');
+        box.textContent = '';
+        box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center mb-2' }, [
+            el('strong', { text: 'Which element should B-Mode watch?' }),
+            el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
+        var cands = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none' && !e.health.enabled; });
+        var none = cfg.elements.filter(function (e) { return !e.host || e.host.type === 'none'; });
+        var list = el('div', { class: 'list-group mb-2' });
+        cands.forEach(function (e) {
+            list.appendChild(el('button', { type: 'button', class: 'list-group-item list-group-item-action',
+                on: { click: function () {
+                    e.health.enabled = true;
+                    openState['off:' + e.id] = true;
+                    box.classList.add('d-none');
+                    markDirty(); renderOffline(); editCheck(e);
+                } } }, [el('strong', { text: e.name }), el('span', { class: 'small text-body-secondary ms-2', text: e.host.address || e.host.url || '' })]));
+        });
+        if (cands.length) { box.appendChild(list); }
+        else { box.appendChild(el('p', { class: 'small mb-2', text: cfg.elements.length ? 'Every element with hardware is already being watched.' : 'Add elements under Setup first.' })); }
+        if (none.length) {
+            box.appendChild(el('div', { class: 'small text-body-secondary' }, [
+                'Can\u2019t be checked yet (no hardware set): ' + none.map(function (e) { return e.name; }).join(', ') + '. ',
+                el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 align-baseline', text: 'Set it on the element', on: { click: function () { editElement(none[0]); } } })]));
+        }
+        box.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-link px-0 mt-1', text: '\u2190 Other kinds of trigger', on: { click: renderChooser } }));
+    }
+    // Banner after adding from FPP.
+    var addedNow = [];
+    function noteAdded(name) {
+        addedNow.push(name);
+        var b = document.getElementById('fppBM_nextBanner');
+        b.textContent = '';
+        b.appendChild(el('div', {}, [el('strong', { text: 'Added ' + addedNow.join(', ') + '.' }),
+            ' Next: add the B-Mode playlists that leave them out, then choose what takes them out. Their offline checks are on (Ask me); change that under Triggers.']));
+        b.appendChild(el('div', { class: 'd-flex flex-wrap gap-3 mt-1' }, [
+            el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'setup', 'data-sec-go': 'shows' }, ['Go to Shows ', el('i', { class: 'fas fa-arrow-right' })]),
+            el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'triggers' }, ['Triggers ', el('i', { class: 'fas fa-arrow-right' })]),
+            el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 ms-auto text-body-secondary', text: 'Dismiss',
+                on: { click: function () { addedNow = []; b.classList.add('d-none'); } } })]));
+        b.classList.remove('d-none');
+    }
     $('#fppBM_addRule').on('click', function () {
         var box = document.getElementById('fppBM_ruleChooser');
-        openSec('weather');
+        showTab('triggers');
         renderChooser();
         box.classList.remove('d-none');
         box.scrollIntoView({ block: 'nearest' });

@@ -14,7 +14,7 @@ on. This Falcon Player plugin does the same for your light show.
     inflatable
 
   Each element can black out its models, run extra Command Presets, and has a
-  built-in offline check. FPP output controllers use FPP's own ping warnings;
+  built-in offline check (switched on and set up under Triggers). FPP output controllers use FPP's own ping warnings;
   other hardware gets a ping, port, web or FPP/WLED check. When the check fails,
   B-Mode asks you by default before taking the element out. If a controller
   goes offline, every item on it is out too, and every model FPP maps to that
@@ -23,8 +23,9 @@ on. This Falcon Player plugin does the same for your light show.
 - **Triggers** take elements out: each element's offline check, plus wind
   gusts, rain or snow in the forecast during the show window, NWS alerts, or an
   FPP warning. Buttons and Home Assistant can take elements out too.
-- The page has four tabs: **Status**, **Setup** (elements and shows, with a
-  *What plays when* table worked out from them), **Triggers** and **Settings**.
+- The page has four tabs: **Status** (with a setup checklist until you're done),
+  **Setup** (elements and shows, with a *What plays when* table worked out from
+  them), **Triggers** (offline checks, weather and FPP warnings) and **Settings**.
 - **Shows** pair your normal **A-Mode** playlist with any number of **B-Mode**
   playlists, each marked with the elements it leaves out. B-Mode plays the
   playlist that leaves out everything currently out, dropping as little else
