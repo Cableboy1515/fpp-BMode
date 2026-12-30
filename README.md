@@ -4,18 +4,28 @@ Theme parks give their big attractions a **B-Mode**: a backup version of the
 show that runs when a key effect fails or the weather turns, so the show goes
 on. This Falcon Player plugin does the same for your light show.
 
-- **Elements** are the parts of your display that may need to sit out, such as
-  *Projector* or *Mega Tree*.
-- **Conditions** take elements out. Examples: gusts of 30 mph or more in the
-  forecast, more than 2 in of snow, the projector's Raspberry Pi going offline,
-  an FPP output controller that stops answering, a button press, or Home
-  Assistant.
+- **Elements** are the parts of your show that may need to sit out. Add them
+  from what FPP already knows:
+  - **Controllers** from FPP's E1.31, DDP and Art-Net outputs
+  - **Items**: one or more FPP models. B-Mode works out which controller they
+    sit on from channel ranges.
+  - **Devices** found through MultiSync, such as WLED or remote FPP players
+  - **Custom** elements for anything else, like a projector Pi or a smart-plug
+    inflatable
+
+  Each element can black out its models, run extra Command Presets, and has a
+  built-in offline check. FPP output controllers use FPP's own ping warnings;
+  other hardware gets a ping, port, web or FPP/WLED check. When the check fails,
+  B-Mode asks you by default before taking the element out. If a controller
+  goes offline, every item on it is out too.
+- **Conditions** take elements out because of what's happening outside: wind
+  gusts, rain or snow in the forecast during the show window, NWS alerts, or an
+  FPP warning. Buttons and Home Assistant can take elements out too.
 - **Shows** pair your normal **A-Mode** playlist with any number of **B-Mode**
   playlists, each marked with the elements it leaves out. B-Mode plays the
   playlist that leaves out everything currently out, dropping as little else
-  as possible. It switches at the **matching song**, so song B in the A-Mode
-  playlist hands over to song B in the B-Mode playlist. Anything no playlist
-  covers is masked by the element's off presets.
+  as possible. It switches at the **matching song**, and models that no
+  playlist covers are blacked out.
 
 | Example | Leaves out |
 |---|---|
@@ -35,15 +45,12 @@ cleared, it returns to A-Mode, always at a song boundary.
   position. Pauses, disabled entries, repeats and shuffle are all handled.
 - **Timing:** at the end of the current song (default), or immediately with
   optional audio and light fades. Light fades need the fpp-brightness plugin.
-- **Condition types:**
+- **Conditions:**
   - Forecast wind gusts, sustained wind, chance of rain or snowfall during the
     show window (Open-Meteo)
   - NWS alerts (US)
-  - FPP's own "Cannot Ping … Channel Data Target" warnings for E1.31, DDP and
-    Art-Net controllers
-  - Ping, TCP port and web checks for any device, such as a projector Pi
-  - Remote FPP player and WLED checks
   - Any FPP warning text
+  - Each element's offline check (see above)
 - **Per condition:**
   - Which elements it takes out
   - *Ask me*, *Switch automatically, then notify*, or *Notify only*

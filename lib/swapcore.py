@@ -242,14 +242,19 @@ RULE_TYPES = {
     "rain_chance": ("weather", "Forecast chance of rain (%)"),
     "snowfall": ("weather", "Forecast snowfall during the show (in)"),
     "nws_alert": ("weather", "NWS alert in effect (US)"),
+    "warning_text": ("device", "FPP warning contains text"),
+    # Element health checks (built from each element's hardware link):
     "output_down": ("device", "FPP output controller unreachable"),
     "ping": ("device", "Device does not answer ping"),
     "tcp": ("device", "Device port closed"),
     "http": ("device", "Web check fails"),
     "fpp_remote": ("device", "Remote FPP player offline"),
     "wled": ("device", "WLED device offline"),
-    "warning_text": ("device", "FPP warning contains text"),
 }
+CONDITION_TYPES = ("wind_gust", "wind_speed", "rain_chance", "snowfall", "nws_alert", "warning_text")
+HOST_TYPES = ("none", "fpp_output", "fpp_remote", "wled", "ping", "tcp", "http")
+ELEMENT_KINDS = ("controller", "item", "custom")
+CONFIG_VERSION = 2
 NUMERIC_RULES = ("wind_gust", "wind_speed", "rain_chance", "snowfall")
 NUMERIC_DEFAULTS = {"wind_gust": (30, 22), "wind_speed": (20, 15), "rain_chance": (70, 40),
                     "snowfall": (2, 0.5)}
@@ -279,6 +284,7 @@ def _num(v, lo, hi, default):
 
 
 DEFAULT_CONFIG = {
+    "version": CONFIG_VERSION,
     "elements": [],
     "shows": [],
     "rules": [],
@@ -303,8 +309,160 @@ DEFAULT_CONFIG = {
 }
 
 
+HOST_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]]{1,253}$")
+
+
+def normalize_host(h):
+    h = h if isinstance(h, dict) else {}
+    t = h.get("type") if h.get("type") in HOST_TYPES else "none"
+    out = {"type": t}
+    if t == "none":
+        return out
+    if t == "http":
+        url = str(h.get("url") or "").strip()
+        if not re.match(r"^https?://[^\s]+$", url) or len(url) > 300:
+            return {"type": "none"}
+        out.update(url=url, expectStatus=_int(h.get("expectStatus"), 100, 599, 200),
+                   expectText=str(h.get("expectText") or "")[:128])
+        return out
+    addr = str(h.get("address") or "").strip()
+    if not HOST_RE.match(addr):
+        return {"type": "none"}
+    out["address"] = addr
+    if t == "tcp":
+        out["port"] = _int(h.get("port"), 1, 65535, 80)
+    return out
+
+
+def normalize_element(e, ids):
+    if not isinstance(e, dict) or not str(e.get("name") or "").strip():
+        return None
+    eid = slug(e.get("id") or e["name"])
+    while eid in ids:
+        eid += "-2"
+    ids.add(eid)
+    hl = e.get("health") if isinstance(e.get("health"), dict) else {}
+    oo = e.get("onOut") if isinstance(e.get("onOut"), dict) else {}
+    return {
+        "id": eid,
+        "name": str(e["name"]).strip()[:48],
+        "kind": e.get("kind") if e.get("kind") in ELEMENT_KINDS else "custom",
+        "models": _names(e.get("models"), 50),
+        "host": normalize_host(e.get("host")),
+        "health": {
+            "enabled": bool(hl.get("enabled", True)),
+            "action": hl.get("action") if hl.get("action") in ("notify", "ask", "auto") else "ask",
+            "askTimeoutMin": _int(hl.get("askTimeoutMin"), 1, 240, 15),
+            "askAutoSwitch": bool(hl.get("askAutoSwitch", False)),
+            "clearMinutes": _int(hl.get("clearMinutes"), 0, 240, 5),
+            "onClear": hl.get("onClear") if hl.get("onClear") in ("auto", "ask", "stay") else "auto",
+        },
+        "onOut": {
+            "switch": bool(oo.get("switch", True)),
+            "blackout": bool(oo.get("blackout", True)),
+            "blackoutNow": bool(oo.get("blackoutNow", False)),
+            "offPresets": _names(oo.get("offPresets")),
+            "onPresets": _names(oo.get("onPresets")),
+        },
+    }
+
+
+HOST_TO_RULE = {"fpp_output": "output_down", "fpp_remote": "fpp_remote", "wled": "wled",
+                "ping": "ping", "tcp": "tcp", "http": "http"}
+
+
+def health_rules(cfg):
+    """Each element with a hardware link gets a built-in 'offline' rule."""
+    out = []
+    for e in cfg["elements"]:
+        h = e["host"]
+        if h["type"] == "none":
+            continue
+        t = HOST_TO_RULE[h["type"]]
+        if t == "output_down":
+            params = {"text": h["address"]}
+        elif t == "http":
+            params = {k: h[k] for k in ("url", "expectStatus", "expectText")}
+        else:
+            params = {"host": h["address"]}
+            if t == "tcp":
+                params["port"] = h["port"]
+        hl = e["health"]
+        out.append({"id": "health-" + e["id"], "name": "%s offline" % e["name"], "enabled": hl["enabled"],
+                    "type": t, "params": params, "elements": [e["id"]], "action": hl["action"],
+                    "askTimeoutMin": hl["askTimeoutMin"], "askAutoSwitch": hl["askAutoSwitch"],
+                    "clearMinutes": hl["clearMinutes"], "onClear": hl["onClear"], "health": True})
+    return out
+
+
+def all_rules(cfg):
+    return cfg["rules"] + health_rules(cfg)
+
+
+def host_key(h):
+    return (h.get("type"), (h.get("address") or h.get("url") or "").lower())
+
+
+def hosted_items(cfg, controller):
+    """Item elements that live on a controller element (same hardware link)."""
+    k = host_key(controller["host"])
+    if controller["host"]["type"] == "none":
+        return []
+    return [e for e in cfg["elements"] if e["id"] != controller["id"] and e["kind"] != "controller"
+            and host_key(e["host"]) == k]
+
+
+def expand_out(cfg, out_ids):
+    """Out elements -> (cover, models).
+
+    A controller that is out takes every item on it out too. For choosing a
+    playlist, a controller with items is represented by those items (a "No
+    Tree" playlist covers a dead controller that only runs the tree); a
+    controller without items stands for itself. Only elements set to switch
+    playlists count for cover; blackout uses every out element's models."""
+    by = {e["id"]: e for e in cfg["elements"]}
+    out = set(i for i in out_ids if i in by)
+    for i in list(out):
+        if by[i]["kind"] == "controller":
+            out.update(x["id"] for x in hosted_items(cfg, by[i]))
+    cover = set()
+    for i in out:
+        e = by[i]
+        if not e["onOut"]["switch"]:
+            continue
+        if e["kind"] == "controller" and hosted_items(cfg, e):
+            continue
+        cover.add(i)
+    return out, cover
+
+
+def map_models_to_controllers(models, outputs):
+    """Pure: which controller address carries most of each model's channels.
+
+    models  = [{"Name", "StartChannel", "ChannelCount"}] (1-based, FPP config)
+    outputs = [{"address", "start", "count", "description"}] (1-based)"""
+    res = {}
+    for m in models:
+        try:
+            ms, mc = int(m.get("StartChannel") or 0), int(m.get("ChannelCount") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ms <= 0 or mc <= 0:
+            continue
+        me = ms + mc - 1
+        best, best_n = None, 0
+        for o in outputs:
+            os_, oe = o["start"], o["start"] + o["count"] - 1
+            n = min(me, oe) - max(ms, os_) + 1
+            if n > best_n:
+                best, best_n = o["address"], n
+        if best:
+            res[m.get("Name")] = best
+    return res
+
+
 def normalize_rule(r, element_ids, used_ids):
-    if not isinstance(r, dict) or r.get("type") not in RULE_TYPES:
+    if not isinstance(r, dict) or r.get("type") not in CONDITION_TYPES:
         return None
     t = r["type"]
     p = r.get("params") if isinstance(r.get("params"), dict) else {}
@@ -358,6 +516,7 @@ def normalize_config(cfg):
     c = json.loads(json.dumps(DEFAULT_CONFIG))
     if isinstance(cfg, dict):
         c.update({k: v for k, v in cfg.items() if k in DEFAULT_CONFIG})
+    c["version"] = CONFIG_VERSION
     for k, allowed in (("matchMode", MATCH_MODES), ("noMatch", ("top", "skip")),
                        ("defaultTiming", ("song", "now"))):
         if c[k] not in allowed:
@@ -374,16 +533,10 @@ def normalize_config(cfg):
 
     elements, ids = [], set()
     for e in c["elements"] if isinstance(c["elements"], list) else []:
-        if not isinstance(e, dict) or not str(e.get("name") or "").strip():
-            continue
-        eid = slug(e.get("id") or e["name"])
-        while eid in ids:
-            eid += "-2"
-        ids.add(eid)
-        elements.append({"id": eid, "name": str(e["name"]).strip()[:48],
-                         "offPresets": _names(e.get("offPresets")), "onPresets": _names(e.get("onPresets"))})
-    c["elements"] = elements[:20]
-
+        ne = normalize_element(e, ids)
+        if ne:
+            elements.append(ne)
+    c["elements"] = elements[:40]
     shows, used = [], set()
     for sh in c["shows"] if isinstance(c["shows"], list) else []:
         if not isinstance(sh, dict):
@@ -413,13 +566,13 @@ def normalize_config(cfg):
     return c
 
 
-def handoff_playlist(name, presets, target_playlist, row, repeat, random_start=False):
+def handoff_playlist(name, actions, target_playlist, row, repeat, random_start=False):
     """Helper playlist that FPP runs at the song boundary: presets, then the
     start of the target playlist (FPP defers a playlist start issued from a
     command entry until the transition completes, then unwinds every
     level)."""
     main = [{"type": "command", "enabled": 1, "playOnce": 0,
-             "command": "Trigger Command Preset", "args": [p]} for p in presets]
+             "command": cmd, "args": [str(a) for a in args]} for cmd, args in actions]
     if random_start:
         main.append({"type": "command", "enabled": 1, "playOnce": 0,
                      "command": "Start Playlist At Random Item",

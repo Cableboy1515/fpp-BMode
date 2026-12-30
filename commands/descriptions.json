@@ -4,13 +4,39 @@
 		"script": "switch.sh",
 		"description": "Take elements out of the show and switch to the B-Mode playlist that leaves them out, at the matching song.",
 		"args": [
-			{ "name": "timing", "type": "string", "description": "When", "optional": true,
-			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
-			{ "name": "origin", "type": "string", "description": "Trigger type", "optional": true,
-			  "contents": ["Manual", "Auto"], "default": "Manual",
-			  "help": "Use Auto when Home Assistant or another automation sends this." },
-			{ "name": "elements", "type": "string", "description": "Elements", "optional": true, "default": "All",
-			  "help": "All, or a comma-separated list of element names set up on the B-Mode page (e.g. Projector, Mega Tree)." }
+			{
+				"name": "timing",
+				"type": "string",
+				"description": "When",
+				"optional": true,
+				"contents": [
+					"Default",
+					"End of song",
+					"Now"
+				],
+				"default": "Default"
+			},
+			{
+				"name": "origin",
+				"type": "string",
+				"description": "Trigger type",
+				"optional": true,
+				"contents": [
+					"Manual",
+					"Auto"
+				],
+				"default": "Manual",
+				"help": "Use Auto when Home Assistant or another automation sends this."
+			},
+			{
+				"name": "elements",
+				"type": "string",
+				"description": "Elements",
+				"optional": true,
+				"default": "All",
+				"help": "All, or one or more element names from the B-Mode page, comma-separated.",
+				"contentListUrl": "api/plugin/fpp-BMode/elementNames"
+			}
 		]
 	},
 	{
@@ -18,11 +44,38 @@
 		"script": "return.sh",
 		"description": "Bring elements back (all by default) and switch to the matching playlist at the matching song.",
 		"args": [
-			{ "name": "timing", "type": "string", "description": "When", "optional": true,
-			  "contents": ["Default", "End of song", "Now"], "default": "Default" },
-			{ "name": "origin", "type": "string", "description": "Trigger type", "optional": true,
-			  "contents": ["Manual", "Auto"], "default": "Manual" },
-			{ "name": "elements", "type": "string", "description": "Elements", "optional": true, "default": "All" }
+			{
+				"name": "timing",
+				"type": "string",
+				"description": "When",
+				"optional": true,
+				"contents": [
+					"Default",
+					"End of song",
+					"Now"
+				],
+				"default": "Default"
+			},
+			{
+				"name": "origin",
+				"type": "string",
+				"description": "Trigger type",
+				"optional": true,
+				"contents": [
+					"Manual",
+					"Auto"
+				],
+				"default": "Manual"
+			},
+			{
+				"name": "elements",
+				"type": "string",
+				"description": "Elements",
+				"optional": true,
+				"default": "All",
+				"contentListUrl": "api/plugin/fpp-BMode/elementNames",
+				"help": "All, or one or more element names from the B-Mode page, comma-separated."
+			}
 		]
 	},
 	{
@@ -30,8 +83,18 @@
 		"script": "toggle.sh",
 		"description": "Enter B-Mode (all elements out), or return to A-Mode if any element is out. Handy for a single GPIO button.",
 		"args": [
-			{ "name": "timing", "type": "string", "description": "When", "optional": true,
-			  "contents": ["Default", "End of song", "Now"], "default": "Default" }
+			{
+				"name": "timing",
+				"type": "string",
+				"description": "When",
+				"optional": true,
+				"contents": [
+					"Default",
+					"End of song",
+					"Now"
+				],
+				"default": "Default"
+			}
 		]
 	},
 	{
@@ -45,9 +108,23 @@
 		"script": "answer.sh",
 		"description": "Answer a B-Mode question (sent by the Home Assistant notification buttons).",
 		"args": [
-			{ "name": "question", "type": "string", "description": "Question ID", "optional": false },
-			{ "name": "answer", "type": "string", "description": "Answer", "optional": false,
-			  "contents": ["Yes", "No"], "default": "No" }
+			{
+				"name": "question",
+				"type": "string",
+				"description": "Question ID",
+				"optional": false
+			},
+			{
+				"name": "answer",
+				"type": "string",
+				"description": "Answer",
+				"optional": false,
+				"contents": [
+					"Yes",
+					"No"
+				],
+				"default": "No"
+			}
 		]
 	}
 ]

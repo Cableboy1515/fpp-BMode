@@ -16,6 +16,8 @@ function getEndpointsfppBMode()
         array('method' => 'POST', 'endpoint' => 'check/:rule', 'callback' => 'fppBMode_check'),
         array('method' => 'POST', 'endpoint' => 'testnotify', 'callback' => 'fppBMode_testNotify'),
         array('method' => 'POST', 'endpoint' => 'clearhistory', 'callback' => 'fppBMode_clearHistory'),
+        array('method' => 'GET',  'endpoint' => 'discover',   'callback' => 'fppBMode_discover'),
+        array('method' => 'GET',  'endpoint' => 'elementNames', 'callback' => 'fppBMode_elementNames'),
     );
 }
 
@@ -149,6 +151,30 @@ function fppBMode_testNotify()
     list($rc, $out) = fppBMode_python(array('test-notify'), null, 60);
     $j = json_decode($out, true);
     return json(is_array($j) ? $j : array('error' => 'Test failed (see the plugin log)'));
+}
+
+// GET /api/plugin/fpp-BMode/discover  - models, controllers and devices FPP knows
+function fppBMode_discover()
+{
+    list($rc, $out) = fppBMode_python(array('discover'), null, 30);
+    $j = json_decode($out, true);
+    return json(is_array($j) ? $j : array('error' => 'Discovery failed (see the plugin log)'));
+}
+
+// GET /api/plugin/fpp-BMode/elementNames  - for the FPP command editor's list
+function fppBMode_elementNames()
+{
+    $p = fppBMode_paths();
+    $cfg = fppBMode_readJson($p['config']);
+    $names = array('All');
+    if ($cfg && isset($cfg['elements']) && is_array($cfg['elements'])) {
+        foreach ($cfg['elements'] as $e) {
+            if (isset($e['name'])) {
+                $names[] = $e['name'];
+            }
+        }
+    }
+    return json($names);
 }
 
 // POST /api/plugin/fpp-BMode/clearhistory

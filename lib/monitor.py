@@ -237,7 +237,9 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
     tripped = bool(rs.get("tripped"))
     if rule["type"] in core.NUMERIC_RULES:
         cond = core.numeric_trip(value, rule["params"]["enter"], rule["params"]["exit"], tripped)
-    elif core.RULE_TYPES[rule["type"]][0] == "device":  # debounce a few failed checks
+    elif core.RULE_TYPES[rule["type"]][0] == "device" and rule["type"] not in ("output_down", "warning_text"):
+        # Our own device checks must fail a few times in a row. FPP's
+        # "Cannot Ping" warning is already raised only after 3 failed pings.
         if cond:
             rs["fails"] = rs.get("fails", 0) + 1
             cond = tripped or rs["fails"] >= DEVICE_FAILS_TO_TRIP
@@ -294,7 +296,7 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
 
 
 def expire_questions(cfg, s, info, changes):
-    rules = {r["id"]: r for r in cfg["rules"]}
+    rules = {r["id"]: r for r in core.all_rules(cfg)}
     for qid, q in list(s["questions"].items()):
         if C.NOW() < q["timeout"]:
             continue
@@ -310,7 +312,7 @@ def expire_questions(cfg, s, info, changes):
 
 
 def drop_orphans(cfg, s, changes):
-    live = {r["id"] for r in cfg["rules"] if r["enabled"]}
+    live = {r["id"] for r in core.all_rules(cfg) if r["enabled"]}
     for k in list(s["sources"]):
         if k.startswith("rule:") and k[5:] not in live:
             s["sources"].pop(k)
@@ -325,7 +327,7 @@ def drop_orphans(cfg, s, changes):
 
 def tick(cfg, info, window):
     results = {}
-    active = [r for r in cfg["rules"] if r["enabled"]]
+    active = [r for r in core.all_rules(cfg) if r["enabled"]]
     if window:
         if cfg["weatherEnabled"] and any(core.RULE_TYPES[r["type"]][0] == "weather" for r in active):
             fetch_weather(cfg)
@@ -367,8 +369,8 @@ def run():
     try:
         while not _stop:
             cfg = C.load_config()
-            if not cfg["rules"]:
-                log.info("No rules configured; monitor exiting")
+            if not core.all_rules(cfg):
+                log.info("No conditions or element checks configured; monitor exiting")
                 break
             try:
                 info = C.status_info(C.get_status())
@@ -396,7 +398,7 @@ def run():
 def check_once(rule_id):
     """For the page's Test button: run one rule's check now, change nothing."""
     cfg = C.load_config()
-    rule = next((r for r in cfg["rules"] if r["id"] == rule_id), None)
+    rule = next((r for r in core.all_rules(cfg) if r["id"] == rule_id), None)
     if not rule:
         return {"error": "No such rule (save first?)"}
     info = C.status_info(C.get_status())

@@ -42,13 +42,19 @@
 
   <!-- ===== Elements ===== -->
   <div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
       <h2 class="h5 mb-0">1. Elements</h2>
-      <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addElement"><i class="fas fa-plus"></i> Add element</button>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-primary" id="fppBM_fromFpp"><i class="fas fa-search"></i> Add from FPP</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addElement"><i class="fas fa-plus"></i> Add custom</button>
+      </div>
     </div>
     <div class="card-body">
-      <p class="small text-body-secondary">The parts of your display that may need to sit out, such as <em>Projector</em> or <em>Mega Tree</em>.
-        Optional <a href="commandPresets.php">Command Presets</a> run when an element goes out (e.g. overlay mask, relay off) and when it comes back.</p>
+      <p class="small text-body-secondary">The parts of your show that may need to sit out. Add <strong>controllers</strong> and
+        <strong>models</strong> straight from FPP, or a <strong>custom</strong> element for things FPP doesn't know about (a projector
+        Pi, an inflatable on a smart plug). Linked models can be blacked out automatically, and linked hardware is checked so B-Mode
+        notices when it goes offline.</p>
+      <div id="fppBM_discover" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_elements"></div>
     </div>
   </div>
@@ -74,8 +80,8 @@
       <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add condition</button>
     </div>
     <div class="card-body">
-      <p class="small text-body-secondary">Checked only during the show window (from the lead time before a scheduled show until it ends).
-        Forecast conditions look at the whole show window. Device checks must fail 3 times in a row before they count.</p>
+      <p class="small text-body-secondary">Outside conditions such as weather, checked only during the show window (from the lead time
+        before a scheduled show until it ends). Offline checks for hardware are set up on each element above.</p>
       <div id="fppBM_rules"></div>
     </div>
   </div>
@@ -219,12 +225,14 @@
         <em>Return to A-Mode</em> (timing, origin, and <code>All</code> or a list of element names), <em>Toggle</em>, <em>Cancel</em>, <em>Answer</em>.
         From Home Assistant, publish to <code>falcon/player/&lt;hostname&gt;/set/command</code>, e.g.
         <code>{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "Mega Tree"]}</code>.</p>
-      <p><strong>Element presets.</strong> Sequence-controlled element (e.g. on an AC relay box): <em>Overlay Model Fill</em> black then
-        <em>Overlay Model State</em> = Enabled to hold it off, Disabled to bring it back. Relay on a GPIO pin: <em>GPIO</em>. Smart plug in
-        Home Assistant: <em>MQTT</em> or <em>URL</em>. Pixel port with switchable power: <em>Set Port Status</em>.</p>
-      <p><strong>Condition checks.</strong> <em>FPP output controller unreachable</em> watches FPP's own "Cannot Ping … Channel Data Target"
-        warnings (E1.31, DDP, Art-Net outputs with monitoring on); enter the controller's IP or output description. For anything else, such as
-        a Raspberry Pi, use a ping, port or web check (a status page that only answers when the Pi's software is running is best).</p>
+      <p><strong>Elements.</strong> A <em>controller</em> element is a whole controller from FPP's outputs; when it goes offline, every
+        <em>item</em> element on the same controller is out too, and a B-Mode playlist that leaves those items out covers it. An <em>item</em>
+        is one or more FPP models. A <em>custom</em> element is anything else (a projector Pi, a smart plug). <em>Black out its models</em> holds
+        the models dark with FPP's overlay (it only affects channels this player sends; a MultiSync remote playing its own copy is not masked).
+        Use <em>Extra actions</em> for power: a GPIO relay, a smart plug through <em>MQTT</em> or <em>URL</em>, or <em>Set Port Status</em>.</p>
+      <p><strong>Offline checks.</strong> <em>FPP output controller</em> uses FPP's own "Cannot Ping … Channel Data Target" warnings, raised after
+        3 failed pings (outputs with monitoring on). Ping, port and web checks must fail 3 times in a row. For a Raspberry Pi, a web page that only
+        answers when its software is running is the best check.</p>
       <p class="mb-0"><strong>How the switch works.</strong> An end-of-song change writes a helper playlist named <code>_BMode_Handoff</code>
         (element presets, then <em>Start Playlist At Item</em>) and gives it to FPP's <em>Insert Playlist After Current</em>, so FPP changes
         playlists exactly at the song boundary. Leave that playlist alone. Log: <code>logs/plugin-fpp-BMode.log</code>.</p>
@@ -238,10 +246,11 @@
     var cfg = null, playlists = [], presets = [], dirty = false, last = null, ticks = 0;
     var RULE_TYPES = {
         wind_gust: 'Forecast wind gusts', wind_speed: 'Forecast sustained wind', rain_chance: 'Forecast chance of rain',
-        snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', output_down: 'FPP output controller unreachable',
-        ping: 'Device ping', tcp: 'Device port', http: 'Web check', fpp_remote: 'Remote FPP player', wled: 'WLED device',
-        warning_text: 'FPP warning text'
+        snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', warning_text: 'FPP warning contains text'
     };
+    var HOST_TYPES = [['none', 'No check'], ['fpp_output', 'FPP output controller (FPP pings it)'], ['fpp_remote', 'Remote FPP player'],
+        ['wled', 'WLED device'], ['ping', 'Ping an address'], ['tcp', 'Port is open'], ['http', 'Web page answers']];
+    var disc = null;   // what FPP knows (Add from FPP)
     var UNITS = { wind_gust: 'mph', wind_speed: 'mph', rain_chance: '%', snowfall: 'in' };
     var DEFAULTS = { wind_gust: [30, 22], wind_speed: [20, 15], rain_chance: [70, 40], snowfall: [2, 0.5] };
 
@@ -330,19 +339,212 @@
     }
 
     // ---------- editors ----------
+    function modelHost(name) {
+        if (!disc) { return null; }
+        var m = disc.models.filter(function (x) { return x.name === name; })[0];
+        return m ? m.controller : null;
+    }
+    function controllerLabel(addr) {
+        var c = disc && disc.controllers.filter(function (x) { return x.address === addr; })[0];
+        return c ? (c.description ? c.description + ' (' + addr + ')' : addr) : addr;
+    }
+    function newElement(o) {
+        return Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
+            models: [], host: { type: 'none' },
+            health: { enabled: true, action: 'ask', askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
+            onOut: { switch: true, blackout: true, blackoutNow: false, offPresets: [], onPresets: [] } }, o || {});
+    }
+    function elementHealth(id) {
+        var rs = last && last.state && last.state.rules && last.state.rules['health-' + id];
+        if (!rs) { return null; }
+        if (rs.error) { return 'check error: ' + rs.error; }
+        return (rs.tripped ? 'OFFLINE' : 'online') + (rs.value ? ' \u00b7 ' + rs.value : '') + (rs.lastCheck ? ' \u00b7 ' + hhmm(rs.lastCheck) : '');
+    }
+
+    function modelPicker(e, rerender) {
+        var box = el('div', {});
+        var list = el('div', { class: 'd-flex flex-wrap gap-1 mb-1' });
+        e.models.forEach(function (m, i) {
+            var missing = disc && !disc.models.some(function (x) { return x.name === m; });
+            list.appendChild(el('span', { class: 'badge rounded-pill border d-inline-flex align-items-center gap-1 ' + (missing ? 'text-bg-warning' : 'bg-body-tertiary text-body'),
+                title: missing ? 'Not found in FPP\u2019s models' : '' }, [el('span', { text: m + (missing ? ' (missing)' : '') }),
+                el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Remove ' + m, style: 'font-size:.55rem',
+                    on: { click: function () { e.models.splice(i, 1); markDirty(); rerender(); } } })]));
+        });
+        if (!e.models.length) { list.appendChild(el('span', { class: 'small text-body-secondary', text: 'none' })); }
+        var add = el('select', { class: 'form-select form-select-sm' });
+        add.appendChild(opt('', disc ? '+ add an FPP model\u2026' : 'Loading models\u2026'));
+        (disc ? disc.models : []).forEach(function (m) { if (e.models.indexOf(m.name) < 0) { add.appendChild(opt(m.name)); } });
+        add.addEventListener('change', function () { if (add.value) { e.models.push(add.value); markDirty(); rerender(); } });
+        box.appendChild(list);
+        box.appendChild(add);
+        return box;
+    }
+
+    function hostEditor(e, rerender) {
+        var h = e.host, rows = [];
+        var t = select(h, 'type', HOST_TYPES);
+        t.addEventListener('change', rerender);
+        rows.push(field('Check that it\u2019s online', t));
+        if (h.type === 'http') {
+            rows.push(field('URL', input(h, 'url', 'url', { placeholder: 'http://192.168.1.20:8000/health' }), 'A page that only answers when the software is running is best.'));
+            if (h.expectStatus === undefined) { h.expectStatus = 200; }
+            rows.push(field('Expected status', input(h, 'expectStatus', 'number', { min: 100, max: 599 })));
+        } else if (h.type !== 'none') {
+            var addr = el('input', { class: 'form-control form-control-sm', type: 'text', maxlength: 253 });
+            addr.value = h.address || '';
+            addr.addEventListener('input', function () { h.address = addr.value.trim(); markDirty(); });
+            if (h.type === 'fpp_output' && disc) {
+                var dl = 'fppBM_ctl_' + e.id;
+                addr.setAttribute('list', dl);
+                var d = el('datalist', { id: dl });
+                disc.controllers.forEach(function (c) { d.appendChild(opt(c.address, c.description || c.address)); });
+                rows.push(field('Controller address', el('div', {}, [addr, d]), h.address ? controllerLabel(h.address) : 'From FPP\u2019s output setup'));
+            } else {
+                rows.push(field(h.type === 'fpp_remote' ? 'FPP player address' : h.type === 'wled' ? 'WLED address' : 'Address', addr));
+            }
+            if (h.type === 'tcp') { if (h.port === undefined) { h.port = 80; } rows.push(field('Port', input(h, 'port', 'number', { min: 1, max: 65535 }))); }
+            if (h.type === 'fpp_output' && disc && h.address && !disc.controllers.some(function (c) { return c.address === h.address; })) {
+                rows.push(el('div', { class: 'col-12 small text-warning-emphasis', text: 'This address is not one of FPP\u2019s output controllers, so FPP isn\u2019t pinging it. Use \u201cPing an address\u201d instead.' }));
+            }
+        }
+        // Suggest the controller an item's models live on.
+        if (e.kind !== 'controller' && e.models.length && h.type === 'none') {
+            var hosts = e.models.map(modelHost).filter(Boolean);
+            if (hosts.length) {
+                var a = hosts[0];
+                rows.push(el('div', { class: 'col-12 small' }, ['Its models are on ' + controllerLabel(a) + '. ',
+                    el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: 'Check that controller',
+                        on: { click: function () { e.host = { type: 'fpp_output', address: a }; markDirty(); rerender(); } } })]));
+            }
+        }
+        if (h.type !== 'none') {
+            var hl = e.health;
+            var act = select(hl, 'action', [['ask', 'Ask me'], ['auto', 'Take it out automatically, then notify'], ['notify', 'Notify only']]);
+            act.addEventListener('change', rerender);
+            var en = check(hl, 'enabled', 'Act when it goes offline');
+            en.querySelector('input').addEventListener('change', rerender);
+            rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [en]));
+            if (!hl.enabled) { return rows; }
+            rows.push(field('When it goes offline', act));
+            if (hl.action === 'ask') {
+                rows.push(field('Wait for an answer (min)', input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 })));
+                rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [check(hl, 'askAutoSwitch', 'If there is no answer, take it out anyway')]));
+            }
+            rows.push(field('Must be back online for (min)', input(hl, 'clearMinutes', 'number', { min: 0, max: 240 })));
+            if (hl.action !== 'notify') {
+                rows.push(field('When it\u2019s back', select(hl, 'onClear', [['auto', 'Bring it back automatically'], ['ask', 'Ask me first'], ['stay', 'Keep it out until I bring it back']])));
+            }
+        }
+        return rows;
+    }
+
     function renderElements() {
         var box = document.getElementById('fppBM_elements');
         box.textContent = '';
+        var KIND = { controller: ['Controller', 'text-bg-info'], item: ['Item', 'text-bg-secondary'], custom: ['Custom', 'text-bg-light border'] };
         cfg.elements.forEach(function (e, idx) {
-            box.appendChild(el('div', { class: 'border rounded p-2 mb-2' }, [el('div', { class: 'row g-2 align-items-end' }, [
-                field('Name', input(e, 'name', 'text', { maxlength: 48 })),
-                field('When it goes out, run', chips(e.offPresets, markDirty)),
-                field('When it comes back, run', chips(e.onPresets, markDirty)),
-                el('div', { class: 'col-12 text-end' }, [el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger',
-                    on: { click: function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); } } }, [el('i', { class: 'fas fa-trash' }), ' Remove'])])
-            ])]));
+            var card = el('div', { class: 'border rounded p-2 mb-2' });
+            function rerender() { var fresh = build(); card.replaceWith(fresh); card = fresh; }
+            function build() {
+                var c = el('div', { class: 'border rounded p-2 mb-2' });
+                var k = KIND[e.kind] || KIND.custom;
+                var hs = elementHealth(e.id);
+                var hosted = e.kind === 'controller' ? cfg.elements.filter(function (x) {
+                    return x.id !== e.id && x.kind !== 'controller' && x.host.type === e.host.type && x.host.type !== 'none' &&
+                        (x.host.address || x.host.url) === (e.host.address || e.host.url); }) : [];
+                var oo = e.onOut;
+                c.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-2' }, [
+                    el('span', { class: 'badge ' + k[1], text: k[0] }),
+                    el('div', { class: 'flex-grow-1', style: 'min-width:12rem' }, [input(e, 'name', 'text', { maxlength: 48, 'aria-label': 'Element name' })]),
+                    hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
+                    el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger', 'aria-label': 'Remove element',
+                        on: { click: function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); } } }, [el('i', { class: 'fas fa-trash' })])]));
+                c.appendChild(el('div', { class: 'row g-2' }, [
+                    el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: 'Lights (FPP models)' }), modelPicker(e, rerender)]),
+                    el('div', { class: 'col-12 col-lg-6' }, [el('div', { class: 'small mb-1', text: 'When it\u2019s out' }),
+                        check(oo, 'switch', 'Switch to a B-Mode playlist that leaves it out'),
+                        check(oo, 'blackout', 'Black out its models' + (e.models.length ? '' : ' (add models first)')),
+                        check(oo, 'blackoutNow', 'Black them out right away, without waiting for the song to end')])
+                ]));
+                c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
+                if (hosted.length) {
+                    c.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Items on this controller (out with it): ' +
+                        hosted.map(function (x) { return x.name; }).join(', ') }));
+                }
+                var more = el('details', { class: 'mt-2' }, [el('summary', { class: 'small', text: 'Extra actions (Command Presets)' }),
+                    el('div', { class: 'row g-2 mt-1' }, [
+                        field('When it goes out, also run', chips(oo.offPresets, markDirty), 'e.g. a relay, smart plug or port power'),
+                        field('When it comes back, run', chips(oo.onPresets, markDirty))])]);
+                if (oo.offPresets.length || oo.onPresets.length) { more.open = true; }
+                c.appendChild(more);
+                return c;
+            }
+            card = build();
+            box.appendChild(card);
         });
-        if (!cfg.elements.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No elements yet.' })); }
+        if (!cfg.elements.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No elements yet. Start with \u201cAdd from FPP\u201d.' })); }
+    }
+
+    function renderDiscover() {
+        var box = document.getElementById('fppBM_discover');
+        box.textContent = '';
+        if (!disc) { box.appendChild(el('p', { class: 'small mb-0', text: 'Asking FPP\u2026' })); return; }
+        var have = function (pred) { return cfg.elements.some(pred); };
+        function addBtn(added, make) {
+            return el('button', { type: 'button', class: 'btn btn-sm ' + (added ? 'btn-outline-secondary' : 'btn-outline-primary'), text: added ? 'Added' : 'Add',
+                on: { click: function () { if (!added) { cfg.elements.push(make()); markDirty(); renderAll(); renderDiscover(); } } } });
+        }
+        function section(title, help, rows) {
+            box.appendChild(el('h3', { class: 'h6 mt-2 mb-1', text: title }));
+            if (help) { box.appendChild(el('div', { class: 'small text-body-secondary mb-1', text: help })); }
+            var t = el('div', { class: 'table-responsive' }, [el('table', { class: 'table table-sm mb-2' }, [el('tbody', {}, rows)])]);
+            box.appendChild(t);
+            if (!rows.length) { box.appendChild(el('div', { class: 'small text-body-secondary mb-2', text: 'None found.' })); }
+        }
+        box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center' }, [
+            el('strong', { text: 'Add from FPP' }),
+            el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
+        section('Controllers', 'From FPP\u2019s E1.31 / DDP / Art-Net outputs. FPP already pings these.', disc.controllers.map(function (c) {
+            var added = have(function (e) { return e.kind === 'controller' && e.host.address === c.address; });
+            return el('tr', {}, [el('td', { text: (c.description || c.address) }), el('td', { class: 'small text-body-secondary', text: c.address + ' \u00b7 ' + c.models.length + ' model(s)' }),
+                el('td', { class: 'text-end' }, [addBtn(added, function () {
+                    return newElement({ name: c.description || c.address, kind: 'controller', models: c.models.slice(), host: { type: 'fpp_output', address: c.address } }); })])]);
+        }));
+        var filter = el('input', { class: 'form-control form-control-sm mb-1', type: 'search', placeholder: 'Filter models\u2026', 'aria-label': 'Filter models' });
+        box.appendChild(el('h3', { class: 'h6 mt-2 mb-1', text: 'Models' }));
+        box.appendChild(el('div', { class: 'small text-body-secondary mb-1', text: 'Add the props that may need to sit out, not every model.' }));
+        box.appendChild(filter);
+        var mt = el('tbody', {});
+        box.appendChild(el('div', { class: 'table-responsive', style: 'max-height:16rem;overflow:auto' }, [el('table', { class: 'table table-sm mb-2' }, [mt])]));
+        function renderModels() {
+            mt.textContent = '';
+            var q = filter.value.toLowerCase();
+            disc.models.filter(function (m) { return !q || m.name.toLowerCase().indexOf(q) >= 0; }).forEach(function (m) {
+                var added = have(function (e) { return e.kind === 'item' && e.models.length === 1 && e.models[0] === m.name; });
+                mt.appendChild(el('tr', {}, [el('td', { text: m.name }), el('td', { class: 'small text-body-secondary', text: m.controller ? 'on ' + controllerLabel(m.controller) : 'controller unknown' }),
+                    el('td', { class: 'text-end' }, [addBtn(added, function () {
+                        return newElement({ name: m.name, kind: 'item', models: [m.name], host: m.controller ? { type: 'fpp_output', address: m.controller } : { type: 'none' } }); })])]));
+            });
+        }
+        filter.addEventListener('input', renderModels);
+        renderModels();
+        section('Other devices on the network', 'Found by FPP\u2019s MultiSync discovery.', disc.remotes.map(function (r) {
+            var type = /wled/i.test(r.type || '') ? 'wled' : (r.mode && /player|remote|bridge|master/i.test(r.mode) ? 'fpp_remote' : 'ping');
+            var added = have(function (e) { return e.host.address === r.address; });
+            return el('tr', {}, [el('td', { text: r.hostname || r.address }), el('td', { class: 'small text-body-secondary', text: (r.type || '') + ' \u00b7 ' + r.address }),
+                el('td', { class: 'text-end' }, [addBtn(added, function () {
+                    return newElement({ name: r.hostname || r.address, kind: 'custom', host: { type: type, address: r.address } }); })])]);
+        }));
+        (disc.errors || []).forEach(function (er) { box.appendChild(el('div', { class: 'small text-warning-emphasis', text: 'Could not read ' + er })); });
+    }
+
+    function loadDiscovery(show) {
+        return $.ajax({ url: API + 'discover', dataType: 'json', timeout: 35000 }).done(function (d) {
+            disc = d && !d.error ? d : { models: [], controllers: [], remotes: [], errors: [d && d.error || 'unknown error'] };
+            renderElements();
+            if (show) { renderDiscover(); }
+        });
     }
 
     function renderShows() {
@@ -384,16 +586,8 @@
             t.value = p.events.join(', ');
             t.addEventListener('input', function () { p.events = t.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); markDirty(); });
             out.push(field('Alert types (comma-separated)', t, 'e.g. High Wind Warning, Wind Advisory, Winter Storm Warning'));
-        } else if (r.type === 'output_down' || r.type === 'warning_text') {
-            out.push(field(r.type === 'output_down' ? 'Controller IP or output description' : 'Warning contains', input(p, 'text', 'text', { maxlength: 128 })));
-        } else if (r.type === 'http') {
-            out.push(field('URL', input(p, 'url', 'url', { placeholder: 'http://192.168.1.20:8000/health' })));
-            if (p.expectStatus === undefined) { p.expectStatus = 200; }
-            out.push(field('Expected status', input(p, 'expectStatus', 'number', { min: 100, max: 599 })));
-            out.push(field('Expected text (optional)', input(p, 'expectText', 'text', { maxlength: 128 })));
-        } else {
-            out.push(field(r.type === 'fpp_remote' ? 'FPP player address' : r.type === 'wled' ? 'WLED address' : 'Host or IP', input(p, 'host', 'text', { maxlength: 253 })));
-            if (r.type === 'tcp') { if (p.port === undefined) { p.port = 80; } out.push(field('Port', input(p, 'port', 'number', { min: 1, max: 65535 }))); }
+        } else if (r.type === 'warning_text') {
+            out.push(field('Warning contains', input(p, 'text', 'text', { maxlength: 128 }), 'e.g. eFuse, or a controller name'));
         }
         return out;
     }
@@ -494,6 +688,7 @@
         Object.keys(s.sources || {}).forEach(function (k) {
             (s.sources[k].elements || []).forEach(function (e) { (out[e] = out[e] || []).push(s.sources[k].label || k); });
         });
+        (s.applied || []).forEach(function (e) { if (!out[e]) { out[e] = ['its controller is out']; } });
         var badge = document.getElementById('fppBM_badge');
         if (s.pending) { badge.className = 'badge text-bg-warning fs-6'; badge.textContent = 'Change pending'; }
         else if (Object.keys(out).length) { badge.className = 'badge text-bg-primary fs-6'; badge.textContent = 'B-Mode'; }
@@ -552,7 +747,8 @@
         $.ajax({ url: API + 'status', dataType: 'json' }).done(function (r) {
             last = r;
             if (full || !cfg) { cfg = r.config; renderAll(); renderSettings(r); }
-            else { (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
+            else { (cfg.elements || []).forEach(function (ee) { var hsp = document.querySelector('[data-health="' + ee.id + '"]'); var hv = elementHealth(ee.id); if (hsp && hv) { hsp.textContent = hv; } });
+                (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
             renderStatus(r);
         });
         if (full || preview || ticks++ % 3 === 0) {
@@ -575,7 +771,13 @@
         var b = this, t = b.getAttribute('data-timing');
         sendCommand(b.getAttribute('data-cmd'), t ? [t, 'Manual', 'All'] : [], b.textContent.trim());
     });
-    $('#fppBM_addElement').on('click', function () { cfg.elements.push({ id: 'e' + Date.now().toString(36), name: 'New element', offPresets: [], onPresets: [] }); renderAll(); markDirty(); });
+    $('#fppBM_addElement').on('click', function () { cfg.elements.push(newElement()); renderAll(); markDirty(); });
+    $('#fppBM_fromFpp').on('click', function () {
+        var box = document.getElementById('fppBM_discover');
+        box.classList.remove('d-none');
+        renderDiscover();
+        loadDiscovery(true);
+    });
     $('#fppBM_addShow').on('click', function () { cfg.shows.push({ aMode: '', bModes: [{ playlist: '', omits: [] }] }); renderShows(); markDirty(); });
     $('#fppBM_addRule').on('click', function () {
         cfg.rules.push({ name: 'High wind', enabled: true, type: 'wind_gust', params: {}, elements: [], action: 'ask',
@@ -613,7 +815,7 @@
             .done(function (r) { $.jGrowl(r.message, { themeState: r.ok ? 'success' : 'danger' }); refresh(false); });
     });
 
-    loadLists().always(function () { refresh(true); });
+    loadLists().always(function () { refresh(true); loadDiscovery(false); });
     setInterval(function () { if (!document.hidden) { refresh(false); } }, 5000);
     window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 })();

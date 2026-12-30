@@ -158,19 +158,34 @@ def restore_saved_fade(s):
 # --------------------------------------------------------------------------
 # Reconcile
 # --------------------------------------------------------------------------
-def run_presets(presets):
-    for p in presets:
+def run_actions(actions):
+    for cmd, args in actions:
         try:
-            C.command("Trigger Command Preset", p)
+            C.command(cmd, *args)
         except NETERR as e:
-            log.warning("Preset '%s' failed: %s", p, e)
+            log.warning("%s %s failed: %s", cmd, args, e)
 
 
-def preset_delta(cfg, applied, req):
+def action_delta(cfg, applied, out, all_now=False):
+    """FPP commands for elements going out / coming back.
+
+    Returns (at_switch, now): blackouts flagged "blackout immediately" go in
+    `now`; everything else runs with the playlist change (at the song
+    boundary for end-of-song switches)."""
     by = {e["id"]: e for e in cfg["elements"]}
-    off = [p for eid in sorted(req - applied) if eid in by for p in by[eid]["offPresets"]]
-    on = [p for eid in sorted(applied - req) if eid in by for p in by[eid]["onPresets"]]
-    return off + on
+    at, now = [], []
+    for eid in [e["id"] for e in cfg["elements"] if e["id"] in out - applied]:
+        oo, models = by[eid]["onOut"], by[eid]["models"]
+        if oo["blackout"] and models:
+            (now if oo["blackoutNow"] or all_now else at).append(
+                ("Overlay Model Fill", [",".join(models), "Enabled", "#000000"]))
+        at.extend(("Trigger Command Preset", [p]) for p in oo["offPresets"])
+    for eid in [e["id"] for e in cfg["elements"] if e["id"] in applied - out]:
+        oo, models = by[eid]["onOut"], by[eid]["models"]
+        if oo["blackout"] and models:
+            at.append(("Overlay Model State", [",".join(models), "Disabled"]))
+        at.extend(("Trigger Command Preset", [p]) for p in oo["onPresets"])
+    return (at, now) if not all_now else ([], now + at)
 
 
 def capture_schedule_end(cfg, s, info):
@@ -205,25 +220,27 @@ def settle(s, playlist, req):
 def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     """Make the show match the required set of out elements."""
     timing = timing or cfg["defaultTiming"]
-    req = required(s)
+    req, cover = core.expand_out(cfg, required(s))
     applied = set(s.get("applied") or [])
     show, cur = core.find_show(cfg["shows"], info["playlist"]) if info["playing"] else (None, None)
 
     if not show:
         if req != applied:
-            run_presets(preset_delta(cfg, applied, req))
+            at, now = action_delta(cfg, applied, req)
+            run_actions(now + at)
             note(s, "%s%s (no show playing; presets applied)" % (mode_label(cfg, req), reason), "mode")
         if s.get("pending"):
             s["pending"] = None
         settle(s, info["playlist"], req)
         return
 
-    target = core.choose_variant(show, req)
+    target = core.choose_variant(show, cover)
     if target["playlist"] == cur["playlist"]:
         if s.get("pending"):
             disarm(s)
         if req != applied:
-            run_presets(preset_delta(cfg, applied, req))
+            at, now = action_delta(cfg, applied, req)
+            run_actions(now + at)
             extra = (" Masked by presets: %s." % ", ".join(element_names(cfg, target["masked"]))
                      if target["masked"] else "")
             note(s, "%s%s.%s" % (mode_label(cfg, req), reason, extra), "mode")
@@ -234,7 +251,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     p = s.get("pending")
     if p and p.get("target") == target["playlist"] and p.get("required") == sorted(req) and timing == "song":
         return                                  # already armed for exactly this
-    presets = preset_delta(cfg, applied, req)
+    presets, now_actions = action_delta(cfg, applied, req)
     # A show that has only just started (first item, not seen before) is
     # swapped from the top instead of matched mid-song.
     fresh = fresh_ok and info["index"] <= 1 and s.get("seen") != info["playlist"]
@@ -242,7 +259,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     if t["row"] is None and not t["random"]:
         if t["how"] == "none":
             s["pending"] = {"target": target["playlist"], "required": sorted(req), "waiting": True,
-                            "armedAt": int(C.NOW()), "label": "", "presets": presets}
+                            "armedAt": int(C.NOW()), "label": ""}
             note(s, "No matching song in %s yet; will try again at the next song" % target["playlist"])
             return
         note(s, "Cannot switch: playlist %s is empty" % target["playlist"], "error", logging.WARNING)
@@ -251,8 +268,9 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     label = t["name"] if not t["random"] else "a random item"
     masked = (" Masked by presets: %s." % ", ".join(element_names(cfg, target["masked"]))
               if target["masked"] else "")
+    run_actions(now_actions)               # "blackout immediately" elements
     if fresh:
-        run_presets(presets)
+        run_actions(presets)
         C.command("Start Playlist At Item", target["playlist"], 1, "true" if info["repeat"] else "false",
                   "false", "false")
         settle(s, target["playlist"], req)
@@ -267,7 +285,8 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
         C.command("Insert Playlist After Current", C.HANDOFF, -1, -1)
         s["pending"] = {"target": target["playlist"], "required": sorted(req), "waiting": False,
                         "armedAt": int(C.NOW()), "label": label, "row": t["row"], "how": t["how"],
-                        "from": cur["playlist"]}
+                        "from": cur["playlist"],
+                        "immediate": [cmd_args for cmd_args in now_actions]}
         msg = "%s%s: switching to %s at '%s' when this song ends.%s" % (
             mode_label(cfg, req), reason, target["playlist"], label, masked)
         note(s, msg, "mode")
@@ -275,7 +294,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
         return
     saved = fade_out(cfg, s, info)
     try:
-        run_presets(presets)
+        run_actions(presets)
         if t["random"]:
             C.command("Start Playlist At Random Item", target["playlist"], "true" if info["repeat"] else "false")
         else:
@@ -361,6 +380,9 @@ def do_cancel():
             for k in s["sources"]:
                 if k.startswith("rule:") and k not in settled:
                     ack_rule(s, k[5:])
+            for cmd, args in s["pending"].get("immediate") or []:
+                if cmd == "Overlay Model Fill":       # undo an immediate blackout
+                    run_actions([("Overlay Model State", [args[0], "Disabled"])])
             s["sources"] = json.loads(json.dumps(settled))
             disarm(s, "Pending mode change cancelled")
         finish(cfg, s, info)
@@ -417,7 +439,7 @@ def do_event():
             reconcile(cfg, s, info)
         elif info["playing"]:
             show, cur = core.find_show(cfg["shows"], name)
-            if show and core.choose_variant(show, required(s))["playlist"] != cur["playlist"]:
+            if show and core.choose_variant(show, core.expand_out(cfg, required(s))[1])["playlist"] != cur["playlist"]:
                 reconcile(cfg, s, info, fresh_ok=True)  # e.g. the scheduler started the A-Mode playlist
         if not info["playing"] and s.get("seen") and not cfg["carryOver"]:
             for k in ("manual", "external"):
@@ -444,9 +466,9 @@ def do_startup():
         if s.get("pending"):
             s["pending"] = None
             note(s, "fppd restarted; the pending mode change was dropped")
-        req = required(s)
+        req, _ = core.expand_out(cfg, required(s))
         if req:                             # overlays reset on restart: re-apply
-            run_presets(preset_delta(cfg, set(), req))
+            run_actions(action_delta(cfg, set(), req, all_now=True)[1])
             note(s, "fppd restarted in %s; re-applied element presets" % mode_label(cfg, req))
         s["applied"] = sorted(req)
         if s.get("schedEnd"):
@@ -510,7 +532,7 @@ def monitor_running():
 
 def ensure_monitor(force=False):
     cfg = C.load_config()
-    if not cfg["rules"] or monitor_running():
+    if not core.all_rules(cfg) or monitor_running():
         return
     C.spawn("monitor")
 
@@ -539,7 +561,7 @@ def do_preview():
     if info["playing"] and show:
         # What "Enter B-Mode (all)" would do from here, or the pending target.
         want = req or set(all_element_ids(cfg))
-        tv = core.choose_variant(show, want)
+        tv = core.choose_variant(show, core.expand_out(cfg, want)[1])
         if tv["playlist"] != cur["playlist"]:
             try:
                 t = plan(cfg, info, cur["playlist"], tv["playlist"])
@@ -548,6 +570,62 @@ def do_preview():
             except NETERR as e:
                 out["error"] = str(e)
     print(json.dumps(out))
+
+
+def discover():
+    """What FPP knows: models, output controllers, MultiSync devices."""
+    out = {"models": [], "controllers": [], "remotes": [], "errors": []}
+    try:
+        models = C.get_json("/api/models") or []
+    except NETERR as e:
+        models = []
+        out["errors"].append("models: %s" % e)
+    outputs = []
+    try:
+        co = C.get_json("/api/channel/output/universeOutputs") or {}
+        for block in co.get("channelOutputs") or []:
+            if not block.get("enabled", 1):
+                continue
+            for u in block.get("universes") or []:
+                addr = str(u.get("address") or "").strip()
+                if not addr or not u.get("active", 1):
+                    continue
+                t = int(u.get("type") or 0)
+                count = int(u.get("channelCount") or u.get("size") or 0)
+                if t <= 3 or t in (6, 7, 9):
+                    count *= max(1, int(u.get("universeCount") or 1))
+                outputs.append({"address": addr, "start": int(u.get("startChannel") or 0), "count": count,
+                                "description": str(u.get("description") or ""), "type": t})
+    except NETERR as e:
+        out["errors"].append("outputs: %s" % e)
+    mapping = core.map_models_to_controllers(models if isinstance(models, list) else [], outputs)
+    ctl = {}
+    for o in outputs:
+        c = ctl.setdefault(o["address"], {"address": o["address"], "description": o["description"],
+                                          "channels": 0, "models": []})
+        c["channels"] += o["count"]
+        if o["description"] and not c["description"]:
+            c["description"] = o["description"]
+    for m in models if isinstance(models, list) else []:
+        name = m.get("Name")
+        if not name:
+            continue
+        host = mapping.get(name)
+        out["models"].append({"name": name, "start": m.get("StartChannel"), "count": m.get("ChannelCount"),
+                              "controller": host})
+        if host in ctl:
+            ctl[host]["models"].append(name)
+    out["controllers"] = sorted(ctl.values(), key=lambda c: c["address"])
+    try:
+        ms = C.get_json("/api/fppd/multiSyncSystems") or {}
+        for sy in ms.get("systems") or []:
+            if sy.get("local"):
+                continue
+            out["remotes"].append({"address": sy.get("address"), "hostname": sy.get("hostname"),
+                                   "type": sy.get("type"), "mode": sy.get("fppModeString")})
+    except NETERR as e:
+        out["errors"].append("multisync: %s" % e)
+    return out
 
 
 def do_cleanup():
@@ -596,6 +674,8 @@ def main(argv):
             print(json.dumps(notify.send(cfg, "B-Mode test", "This is a test notification from B-Mode.", test=True)))
         elif a == "cleanup":
             do_cleanup()
+        elif a == "discover":
+            print(json.dumps(discover()))
         elif a == "save-config":
             # The page's settings, as JSON on stdin; normalised here so the
             # rules live in one place (swapcore.normalize_config).
