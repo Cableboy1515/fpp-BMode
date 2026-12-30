@@ -166,24 +166,104 @@ def run_actions(actions):
             log.warning("%s %s failed: %s", cmd, args, e)
 
 
-def action_delta(cfg, applied, out, all_now=False):
+def fpp_layout():
+    """Live view of FPP: (overlay model names or None, {controller address: [models]},
+    models list, outputs list, errors)."""
+    errors = []
+    try:
+        models = C.get_json("/api/models") or []
+        if not isinstance(models, list):
+            models = []
+        names = set(m.get("Name") for m in models if m.get("Name"))
+    except NETERR as e:
+        models, names = [], None
+        errors.append("models: %s" % e)
+    outputs = []
+    try:
+        co = C.get_json("/api/channel/output/universeOutputs") or {}
+        for block in co.get("channelOutputs") or []:
+            if not block.get("enabled", 1):
+                continue
+            for u in block.get("universes") or []:
+                addr = str(u.get("address") or "").strip()
+                if not addr or not u.get("active", 1):
+                    continue
+                t = int(u.get("type") or 0)
+                count = int(u.get("channelCount") or u.get("size") or 0)
+                if t <= 3 or t in (6, 7, 9):
+                    count *= max(1, int(u.get("universeCount") or 1))
+                outputs.append({"address": addr, "start": int(u.get("startChannel") or 0), "count": count,
+                                "description": str(u.get("description") or ""), "type": t})
+    except NETERR as e:
+        errors.append("outputs: %s" % e)
+    mapping = core.map_models_to_controllers(models, outputs)
+    by_ctl = {}
+    for m in models:
+        host = mapping.get(m.get("Name"))
+        if host:
+            by_ctl.setdefault(host.lower(), []).append(m["Name"])
+    return {"names": names, "byController": by_ctl, "mapping": mapping,
+            "models": models, "outputs": outputs, "errors": errors}
+
+
+def element_models(e, layout):
+    """The models to black out for an element, checked against FPP's live list.
+
+    A controller with "all models" on gets every model FPP maps to it right
+    now, plus any listed by hand. Names FPP no longer has are dropped (FPP's
+    overlay commands reject the whole list if one name is unknown)."""
+    want = list(e["models"])
+    if (e["kind"] == "controller" and e["onOut"].get("allModels", True)
+            and e["host"]["type"] == "fpp_output" and layout is not None):
+        want += layout["byController"].get((e["host"].get("address") or "").lower(), [])
+    seen, res, missing = set(), [], []
+    for m in want:
+        if m in seen:
+            continue
+        seen.add(m)
+        if layout is not None and layout["names"] is not None and m not in layout["names"]:
+            missing.append(m)
+        else:
+            res.append(m)
+    if missing:
+        log.warning("%s: FPP has no model named %s; skipped", e["name"], ", ".join(missing))
+    return res
+
+
+def action_delta(cfg, applied, out, all_now=False, s=None):
     """FPP commands for elements going out / coming back.
 
     Returns (at_switch, now): blackouts flagged "blackout immediately" go in
     `now`; everything else runs with the playlist change (at the song
-    boundary for end-of-song switches)."""
+    boundary for end-of-song switches). With `s`, the models blacked out are
+    remembered so exactly those are released when the element comes back."""
     by = {e["id"]: e for e in cfg["elements"]}
+    going = [e["id"] for e in cfg["elements"] if e["id"] in out - applied]
+    coming = [e["id"] for e in cfg["elements"] if e["id"] in applied - out]
+    blacked = (s.setdefault("blacked", {}) if s is not None else {})
+    layout = None
+    if any(by[i]["onOut"]["blackout"] for i in going + coming):
+        layout = fpp_layout()
     at, now = [], []
-    for eid in [e["id"] for e in cfg["elements"] if e["id"] in out - applied]:
-        oo, models = by[eid]["onOut"], by[eid]["models"]
-        if oo["blackout"] and models:
-            (now if oo["blackoutNow"] or all_now else at).append(
-                ("Overlay Model Fill", [",".join(models), "Enabled", "#000000"]))
+    for eid in going:
+        oo = by[eid]["onOut"]
+        if oo["blackout"]:
+            models = element_models(by[eid], layout)
+            if models:
+                (now if oo["blackoutNow"] or all_now else at).append(
+                    ("Overlay Model Fill", [",".join(models), "Enabled", "#000000"]))
+                blacked[eid] = models
         at.extend(("Trigger Command Preset", [p]) for p in oo["offPresets"])
-    for eid in [e["id"] for e in cfg["elements"] if e["id"] in applied - out]:
-        oo, models = by[eid]["onOut"], by[eid]["models"]
-        if oo["blackout"] and models:
-            at.append(("Overlay Model State", [",".join(models), "Disabled"]))
+    for eid in coming:
+        oo = by[eid]["onOut"]
+        models = blacked.pop(eid, None)
+        if models is None and oo["blackout"]:
+            models = element_models(by[eid], layout)
+        if models:
+            if layout is not None and layout["names"] is not None:
+                models = [m for m in models if m in layout["names"]]
+            if models:
+                at.append(("Overlay Model State", [",".join(models), "Disabled"]))
         at.extend(("Trigger Command Preset", [p]) for p in oo["onPresets"])
     return (at, now) if not all_now else ([], now + at)
 
@@ -226,7 +306,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
 
     if not show:
         if req != applied:
-            at, now = action_delta(cfg, applied, req)
+            at, now = action_delta(cfg, applied, req, s=s)
             run_actions(now + at)
             note(s, "%s%s (no show playing; presets applied)" % (mode_label(cfg, req), reason), "mode")
         if s.get("pending"):
@@ -239,7 +319,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
         if s.get("pending"):
             disarm(s)
         if req != applied:
-            at, now = action_delta(cfg, applied, req)
+            at, now = action_delta(cfg, applied, req, s=s)
             run_actions(now + at)
             extra = (" Masked by presets: %s." % ", ".join(element_names(cfg, target["masked"]))
                      if target["masked"] else "")
@@ -251,7 +331,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     p = s.get("pending")
     if p and p.get("target") == target["playlist"] and p.get("required") == sorted(req) and timing == "song":
         return                                  # already armed for exactly this
-    presets, now_actions = action_delta(cfg, applied, req)
+    presets, now_actions = action_delta(cfg, applied, req, s=s)
     # A show that has only just started (first item, not seen before) is
     # swapped from the top instead of matched mid-song.
     fresh = fresh_ok and info["index"] <= 1 and s.get("seen") != info["playlist"]
@@ -468,7 +548,7 @@ def do_startup():
             note(s, "fppd restarted; the pending mode change was dropped")
         req, _ = core.expand_out(cfg, required(s))
         if req:                             # overlays reset on restart: re-apply
-            run_actions(action_delta(cfg, set(), req, all_now=True)[1])
+            run_actions(action_delta(cfg, set(), req, all_now=True, s=s)[1])
             note(s, "fppd restarted in %s; re-applied element presets" % mode_label(cfg, req))
         s["applied"] = sorted(req)
         if s.get("schedEnd"):
@@ -574,31 +654,9 @@ def do_preview():
 
 def discover():
     """What FPP knows: models, output controllers, MultiSync devices."""
-    out = {"models": [], "controllers": [], "remotes": [], "errors": []}
-    try:
-        models = C.get_json("/api/models") or []
-    except NETERR as e:
-        models = []
-        out["errors"].append("models: %s" % e)
-    outputs = []
-    try:
-        co = C.get_json("/api/channel/output/universeOutputs") or {}
-        for block in co.get("channelOutputs") or []:
-            if not block.get("enabled", 1):
-                continue
-            for u in block.get("universes") or []:
-                addr = str(u.get("address") or "").strip()
-                if not addr or not u.get("active", 1):
-                    continue
-                t = int(u.get("type") or 0)
-                count = int(u.get("channelCount") or u.get("size") or 0)
-                if t <= 3 or t in (6, 7, 9):
-                    count *= max(1, int(u.get("universeCount") or 1))
-                outputs.append({"address": addr, "start": int(u.get("startChannel") or 0), "count": count,
-                                "description": str(u.get("description") or ""), "type": t})
-    except NETERR as e:
-        out["errors"].append("outputs: %s" % e)
-    mapping = core.map_models_to_controllers(models if isinstance(models, list) else [], outputs)
+    lay = fpp_layout()
+    out = {"models": [], "controllers": [], "remotes": [], "errors": list(lay["errors"])}
+    models, outputs, mapping = lay["models"], lay["outputs"], lay["mapping"]
     ctl = {}
     for o in outputs:
         c = ctl.setdefault(o["address"], {"address": o["address"], "description": o["description"],
@@ -606,7 +664,7 @@ def discover():
         c["channels"] += o["count"]
         if o["description"] and not c["description"]:
             c["description"] = o["description"]
-    for m in models if isinstance(models, list) else []:
+    for m in models:
         name = m.get("Name")
         if not name:
             continue

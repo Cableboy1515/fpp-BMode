@@ -347,7 +347,7 @@ def normalize_element(e, ids):
         "id": eid,
         "name": str(e["name"]).strip()[:48],
         "kind": e.get("kind") if e.get("kind") in ELEMENT_KINDS else "custom",
-        "models": _names(e.get("models"), 50),
+        "models": _names(e.get("models"), 1000),
         "host": normalize_host(e.get("host")),
         "health": {
             "enabled": bool(hl.get("enabled", True)),
@@ -361,6 +361,8 @@ def normalize_element(e, ids):
             "switch": bool(oo.get("switch", True)),
             "blackout": bool(oo.get("blackout", True)),
             "blackoutNow": bool(oo.get("blackoutNow", False)),
+            # Controllers: also black out every model FPP maps to it, looked up live.
+            "allModels": bool(oo.get("allModels", True)),
             "offPresets": _names(oo.get("offPresets")),
             "onPresets": _names(oo.get("onPresets")),
         },

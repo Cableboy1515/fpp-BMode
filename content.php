@@ -392,7 +392,7 @@
         return Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
             models: [], host: { type: 'none' },
             health: { enabled: true, action: 'ask', askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
-            onOut: { switch: true, blackout: true, blackoutNow: false, offPresets: [], onPresets: [] } }, o || {});
+            onOut: { switch: true, blackout: true, blackoutNow: false, allModels: true, offPresets: [], onPresets: [] } }, o || {});
     }
     function elementHealth(id) {
         var rs = last && last.state && last.state.rules && last.state.rules['health-' + id];
@@ -495,18 +495,25 @@
                     return x.id !== e.id && x.kind !== 'controller' && x.host.type === e.host.type && x.host.type !== 'none' &&
                         (x.host.address || x.host.url) === (e.host.address || e.host.url); }) : [];
                 var oo = e.onOut;
+                if (oo.allModels === undefined) { oo.allModels = true; }
                 var nameText = el('strong', { text: e.name || 'New element' });
                 var nameIn = input(e, 'name', 'text', { maxlength: 48 });
                 nameIn.addEventListener('input', function () { nameText.textContent = e.name || 'New element'; });
+                var isCtl = e.kind === 'controller' && e.host.type === 'fpp_output';
+                var live = isCtl && disc ? (disc.controllers.filter(function (x) { return x.address === e.host.address; })[0] || { models: [] }).models : null;
                 var facts = [];
-                if (e.models.length) { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
+                if (isCtl && oo.allModels) { facts.push(live ? 'all ' + live.length + ' models' : 'all its models'); }
+                else if (e.models.length) { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
                 if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
                 c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
                 c.appendChild(el('div', { class: 'row g-2' }, [
-                    el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: 'Lights (FPP models)' }), modelPicker(e, rerender)]),
+                    el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: isCtl ? 'Extra models (beyond the ones on this controller)' : 'Lights (FPP models)' }), modelPicker(e, rerender),
+                        isCtl && oo.allModels ? el('div', { class: 'form-text', text: live ? ('On this controller now: ' + (live.length ? live.join(', ') : 'none found')) :
+                            'Looked up from FPP\u2019s channel outputs each time it goes out.' }) : null]),
                     el('div', { class: 'col-12 col-lg-6' }, [el('div', { class: 'small mb-1', text: 'When it\u2019s out' }),
                         check(oo, 'switch', 'Switch to a B-Mode playlist that leaves it out'),
-                        check(oo, 'blackout', 'Black out its models' + (e.models.length ? '' : ' (add models first)')),
+                        isCtl ? check(oo, 'blackout', 'Black out models') : check(oo, 'blackout', 'Black out its models' + (e.models.length ? '' : ' (add models first)')),
+                        isCtl ? check(oo, 'allModels', 'Include every model on this controller (from FPP, kept up to date)') : null,
                         check(oo, 'blackoutNow', 'Black them out right away, without waiting for the song to end')])
                 ]));
                 c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
@@ -559,7 +566,7 @@
             var added = have(function (e) { return e.kind === 'controller' && e.host.address === c.address; });
             return el('tr', {}, [el('td', { text: (c.description || c.address) }), el('td', { class: 'small text-body-secondary', text: c.address + ' \u00b7 ' + c.models.length + ' model(s)' }),
                 el('td', { class: 'text-end' }, [addBtn(added, function () {
-                    return newElement({ name: c.description || c.address, kind: 'controller', models: c.models.slice(), host: { type: 'fpp_output', address: c.address } }); })])]);
+                    return newElement({ name: c.description || c.address, kind: 'controller', models: [], host: { type: 'fpp_output', address: c.address } }); })])]);
         }));
         var filter = el('input', { class: 'form-control form-control-sm mb-1', type: 'search', placeholder: 'Filter models\u2026', 'aria-label': 'Filter models' });
         box.appendChild(el('h3', { class: 'h6 mt-2 mb-1', text: 'Models' }));

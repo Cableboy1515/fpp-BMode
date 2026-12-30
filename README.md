@@ -17,7 +17,9 @@ on. This Falcon Player plugin does the same for your light show.
   built-in offline check. FPP output controllers use FPP's own ping warnings;
   other hardware gets a ping, port, web or FPP/WLED check. When the check fails,
   B-Mode asks you by default before taking the element out. If a controller
-  goes offline, every item on it is out too.
+  goes offline, every item on it is out too, and every model FPP maps to that
+  controller is blacked out (looked up from FPP's channel outputs at the time,
+  so models added later are included).
 - **Conditions** take elements out because of what's happening outside: wind
   gusts, rain or snow in the forecast during the show window, NWS alerts, or an
   FPP warning. Buttons and Home Assistant can take elements out too.
