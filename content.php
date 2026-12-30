@@ -10,6 +10,25 @@
   #fppBM details[open] > summary .fppBM-chev { transform: rotate(90deg); }
   #fppBM details.fppBM-item > summary { padding: .5rem; }
   #fppBM details.fppBM-item[open] > summary { border-bottom: var(--bs-border-width) solid var(--bs-border-color); }
+  /* FPP styles every checkbox (1.75em green box). Put Bootstrap's check / switch
+     geometry back on this page so boxes line up with their labels and switches
+     show on and off. */
+  #fppBM .form-check { padding-left: 1.85em; min-height: 1.5em; }
+  #fppBM .form-check .form-check-input { float: left; width: 1.25em; height: 1.25em; margin: .125em 0 0 -1.85em;
+    box-shadow: none; border-radius: .25em; vertical-align: top; }
+  #fppBM .form-check .form-check-input:checked[type=checkbox] { background-size: .85em; }
+  #fppBM .form-switch { padding-left: 2.9em; }
+  #fppBM .form-switch .form-check-input { width: 2.4em; height: 1.35em; margin: .075em 0 0 -2.9em; border-radius: 2em;
+    border: 1px solid var(--bs-border-color); background-color: var(--bs-secondary-bg);
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23adb5bd'/%3e%3c/svg%3e");
+    background-repeat: no-repeat; background-position: left center; background-size: contain; transition: background-position .15s ease-in-out; }
+  #fppBM .form-switch .form-check-input:checked { border-color: #56b760; background-color: #56b760; background-position: right center;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23fff'/%3e%3c/svg%3e"); }
+  #fppBM .form-check-label { cursor: pointer; }
+  #fppBM summary .form-switch { padding-left: 0; min-height: 0; display: flex; align-items: center; }
+  #fppBM summary .form-switch .form-check-input { float: none; margin: 0; }
+  /* FPP turns hovered active tabs' text white (meant for its red pills). */
+  #fppBM .nav-tabs .nav-link.active, #fppBM .nav-tabs .nav-link.active:hover { color: var(--bs-emphasis-color); background-color: var(--bs-body-bg); }
 </style>
 <div id="fppBM" class="container-fluid px-0">
   <ul class="nav nav-tabs nav-fill mb-3" role="tablist" id="fppBM_tabs">
