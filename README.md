@@ -20,9 +20,11 @@ on. This Falcon Player plugin does the same for your light show.
   goes offline, every item on it is out too, and every model FPP maps to that
   controller is blacked out (looked up from FPP's channel outputs at the time,
   so models added later are included).
-- **Conditions** take elements out because of what's happening outside: wind
+- **Triggers** take elements out: each element's offline check, plus wind
   gusts, rain or snow in the forecast during the show window, NWS alerts, or an
   FPP warning. Buttons and Home Assistant can take elements out too.
+- The page has four tabs: **Status**, **Setup** (elements and shows, with a
+  *What plays when* table worked out from them), **Triggers** and **Settings**.
 - **Shows** pair your normal **A-Mode** playlist with any number of **B-Mode**
   playlists, each marked with the elements it leaves out. B-Mode plays the
   playlist that leaves out everything currently out, dropping as little else
@@ -47,13 +49,13 @@ cleared, it returns to A-Mode, always at a song boundary.
   position. Pauses, disabled entries, repeats and shuffle are all handled.
 - **Timing:** at the end of the current song (default), or immediately with
   optional audio and light fades. Light fades need the fpp-brightness plugin.
-- **Conditions:**
+- **Triggers:**
   - Forecast wind gusts, sustained wind, chance of rain or snowfall during the
     show window (Open-Meteo)
   - NWS alerts (US)
   - Any FPP warning text
   - Each element's offline check (see above)
-- **Per condition:**
+- **Per trigger:**
   - Which elements it takes out
   - *Ask me*, *Switch automatically, then notify*, or *Notify only*
   - What happens with no answer: nothing by default, or switch anyway if you
@@ -62,7 +64,7 @@ cleared, it returns to A-Mode, always at a song boundary.
     keep flipping the mode
   - How long it must stay clear before returning
   - When it clears: return automatically, ask first, or stay in B-Mode
-- **Show window:** conditions are checked only from a set lead time (3 hours by
+- **Show window:** triggers are checked only from a set lead time (3 hours by
   default) before a scheduled show until it ends. The forecast covers the
   whole window, so a stormy night can start in B-Mode with no switch mid-show.
 - **Notifications:**
@@ -70,7 +72,7 @@ cleared, it returns to A-Mode, always at a song boundary.
     automatically, and a blueprint (`ha/bmode_notifications.yaml`) sends phone
     notifications with Enter B-Mode / Ignore buttons.
   - **Email**, through FPP's own Email settings.
-- **Manual control always wins.** A manual return holds until the condition
+- **Manual control always wins.** A manual return holds until the trigger
   clears and trips again. You can also take out or bring back single elements
   from the page, a GPIO button or Home Assistant.
 - **Dry run:** watch what would happen for a few nights before letting it act.

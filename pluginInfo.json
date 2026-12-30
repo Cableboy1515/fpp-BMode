@@ -39,7 +39,7 @@
 			{
 				"to": "your email server",
 				"what": "B-Mode alerts and questions",
-				"why": "to email you when a condition needs attention",
+				"why": "to email you when a trigger needs attention",
 				"alwaysOn": false
 			}
 		],
@@ -57,7 +57,7 @@
 		"systemChanges": [
 			{
 				"kind": "service",
-				"what": "runs a small background checker while fppd runs, only once you add conditions"
+				"what": "runs a small background checker while fppd runs, only once you add triggers or offline checks"
 			},
 			{
 				"kind": "core-settings",

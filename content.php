@@ -12,12 +12,18 @@
   #fppBM details.fppBM-item[open] > summary { border-bottom: var(--bs-border-width) solid var(--bs-border-color); }
 </style>
 <div id="fppBM" class="container-fluid px-0">
-  <p class="text-body-secondary mb-3">
+  <ul class="nav nav-tabs nav-fill mb-3" role="tablist" id="fppBM_tabs">
+    <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="status"><i class="fas fa-tachometer-alt d-none d-sm-inline"></i> Status</button></li>
+    <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="setup"><i class="fas fa-layer-group d-none d-sm-inline"></i> Setup</button></li>
+    <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="triggers"><i class="fas fa-bolt d-none d-sm-inline"></i> Triggers</button></li>
+    <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="settings"><i class="fas fa-cog d-none d-sm-inline"></i> Settings</button></li>
+  </ul>
+  <div role="tabpanel" data-pane="status" class="d-none">
+  <p class="small text-body-secondary mb-3">
     <strong>B-Mode</strong> is what theme parks call the backup version of an attraction that runs when a key effect fails
-    or the weather turns, so the show goes on. Here, <em>conditions</em> (a forecast, an offline controller, a button)
+    or the weather turns, so the show goes on. Here, <em>triggers</em> (an offline controller, a forecast, a button)
     take <em>elements</em> out of your show, and B-Mode plays the playlist that leaves them out, switching at the matching song.
   </p>
-
   <!-- ===== Status ===== -->
   <div class="card mb-3">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -57,10 +63,24 @@
     </div>
   </div>
 
+  <!-- ===== History ===== -->
+  <details class="card mb-3" data-sec="history" open>
+    <summary class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> History</h2>
+      <button type="button" class="btn btn-sm btn-outline-danger" id="fppBM_clearHistory"><i class="fas fa-trash"></i> Clear</button></summary>
+    <div class="card-body">
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th scope="col" class="text-nowrap">When</th><th scope="col">What happened</th></tr></thead>
+        <tbody id="fppBM_history"></tbody></table></div>
+    </div>
+  </details>
+
+  </div>
+  <div role="tabpanel" data-pane="setup" class="d-none">
+  <p class="small text-body-secondary">Set up <strong>what can go out</strong> (elements) and <strong>what plays instead</strong> (shows).</p>
   <!-- ===== Elements ===== -->
   <details class="card mb-3" data-sec="elements" open>
     <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> 1. Elements <span class="badge text-bg-secondary ms-1" id="fppBM_countElements"></span></h2>
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Elements <span class="badge text-bg-secondary ms-1" id="fppBM_countElements"></span></h2>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_elements">Expand all</button>
         <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_elements">Collapse all</button>
@@ -75,13 +95,17 @@
         notices when it goes offline.</p>
       <div id="fppBM_discover" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_elements"></div>
+      <div class="mt-3" style="max-width:24rem"><div class="row g-2 mb-2">
+            <label class="col-6 col-form-label" for="fppBM_checkSeconds">Device checks every</label>
+            <div class="col-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_checkSeconds" data-key="checkSeconds" min="10" max="300"><span class="input-group-text">s</span></div></div>
+          </div></div>
     </div>
   </details>
 
   <!-- ===== Shows ===== -->
   <details class="card mb-3" data-sec="shows" open>
     <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> 2. Shows <span class="badge text-bg-secondary ms-1" id="fppBM_countShows"></span></h2>
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Shows <span class="badge text-bg-secondary ms-1" id="fppBM_countShows"></span></h2>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_shows">Expand all</button>
         <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_shows">Collapse all</button>
@@ -93,57 +117,82 @@
         B-Mode plays the one that leaves out everything currently out, dropping as little else as possible. You only need the combinations you care about;
         anything left over is covered by the element's off-presets.</p>
       <div id="fppBM_shows"></div>
+      <h3 class="h6 mt-3 mb-1">What plays when</h3>
+      <p class="small text-body-secondary mb-2">Worked out from your elements and shows (including unsaved changes). Rows in yellow have no playlist of their own.</p>
+      <div id="fppBM_coverage"></div>
     </div>
   </details>
 
+  </div>
+  <div role="tabpanel" data-pane="triggers" class="d-none">
+  <p class="small text-body-secondary">What takes elements out: their own offline checks, weather and FPP warnings, and you.</p>
+  <details class="card mb-3" data-sec="offline" open>
+    <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Offline checks <span class="badge text-bg-secondary ms-1" id="fppBM_countOffline"></span></h2></summary>
+    <div class="card-body">
+      <p class="small text-body-secondary">Each element's own check that its hardware is reachable. Set them up on the element under Setup.</p>
+      <div id="fppBM_offline"></div>
+    </div>
+  </details>
   <!-- ===== Rules ===== -->
-  <details class="card mb-3" data-sec="conditions" open>
+  <details class="card mb-3" data-sec="weather" open>
     <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> 3. Conditions <span class="badge text-bg-secondary ms-1" id="fppBM_countRules"></span></h2>
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Weather and FPP warnings <span class="badge text-bg-secondary ms-1" id="fppBM_countRules"></span></h2>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_rules">Expand all</button>
         <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_rules">Collapse all</button>
-        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add condition</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add trigger</button>
       </div>
     </summary>
     <div class="card-body">
-      <p class="small text-body-secondary">Outside conditions such as weather, checked only during the show window (from the lead time
-        before a scheduled show until it ends). Offline checks for hardware are set up on each element above.</p>
+      <p class="small text-body-secondary">Forecasts and FPP warnings that take elements out. Checked only during the show window (from the lead time
+        before a scheduled show until it ends).</p>
       <div id="fppBM_rules"></div>
     </div>
   </details>
 
-  <!-- ===== Monitoring + notifications ===== -->
-  <div class="row g-3 mb-3">
-    <div class="col-12 col-xl-6">
-      <div class="card h-100">
-        <div class="card-header"><h2 class="h5 mb-0">Monitoring</h2></div>
-        <div class="card-body">
-          <div class="form-check form-switch mb-2">
-            <input class="form-check-input" type="checkbox" id="fppBM_dryRun" data-key="dryRun">
-            <label class="form-check-label" for="fppBM_dryRun"><strong>Dry run</strong>: notify and log what would happen, but change nothing</label>
-          </div>
-          <div class="row g-2 mb-2">
+  <details class="card mb-3" data-sec="when" open>
+    <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> When to check</h2></summary>
+    <div class="card-body">
+      <p class="small text-body-secondary">Offline checks and forecasts run only in the show window: from this long before a scheduled show until it ends.</p>
+      <div style="max-width:36rem">
+<div class="row g-2 mb-2">
             <label class="col-sm-6 col-form-label" for="fppBM_leadHours">Start checking before a show</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_leadHours" data-key="leadHours" min="0" max="12"><span class="input-group-text">hours</span></div></div>
           </div>
-          <div class="row g-2 mb-2">
-            <label class="col-sm-6 col-form-label" for="fppBM_checkSeconds">Device checks every</label>
-            <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_checkSeconds" data-key="checkSeconds" min="10" max="300"><span class="input-group-text">s</span></div></div>
-          </div>
-          <div class="form-check mb-2">
+<div class="form-check mb-2">
             <input class="form-check-input" type="checkbox" id="fppBM_weatherEnabled" data-key="weatherEnabled">
             <label class="form-check-label" for="fppBM_weatherEnabled">Use weather forecasts (Open-Meteo; NWS alerts in the US)</label>
           </div>
           <div class="form-text mb-2" id="fppBM_weatherNote"></div>
-          <div class="row g-2">
+<div class="row g-2">
             <label class="col-sm-6 col-form-label" for="fppBM_weatherMinutes">Refresh the forecast every</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_weatherMinutes" data-key="weatherMinutes" min="10" max="120"><span class="input-group-text">min</span></div></div>
           </div>
-        </div>
       </div>
     </div>
-    <div class="col-12 col-xl-6">
+  </details>
+  <details class="card mb-3" data-sec="manual">
+    <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Manual</h2></summary>
+    <div class="card-body small">
+      <p class="mb-2">You can always take elements out yourself:</p>
+      <ul class="mb-0">
+        <li>The buttons and the B-Mode picker on the <a href="#status" data-goto="status">Status</a> tab.</li>
+        <li>FPP Commands (<em>B-Mode - Enter B-Mode</em>, <em>Return to A-Mode</em>, <em>Toggle</em>) from a GPIO button, the scheduler or a playlist.</li>
+        <li>Home Assistant through FPP's MQTT connection (see Help on the Settings tab).</li>
+      </ul>
+    </div>
+  </details>
+  </div>
+  <div role="tabpanel" data-pane="settings" class="d-none">
+  <div class="card mb-3"><div class="card-body">
+<div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="fppBM_dryRun" data-key="dryRun">
+            <label class="form-check-label" for="fppBM_dryRun"><strong>Dry run</strong>: notify and log what would happen, but change nothing</label>
+          </div>
+    <div class="form-text">Turn this on while you try things out.</div>
+  </div></div>
+  <div class="row g-3 mb-3">
+    <div class="col-12">
       <div class="card h-100">
         <div class="card-header"><h2 class="h5 mb-0">Notifications</h2></div>
         <div class="card-body">
@@ -169,7 +218,6 @@
       </div>
     </div>
   </div>
-
   <!-- ===== Switching ===== -->
   <div class="row g-3 mb-3">
     <div class="col-12 col-xl-6">
@@ -195,7 +243,7 @@
           </div>
           <div class="form-check mb-2">
             <input class="form-check-input" type="checkbox" id="fppBM_carryOver" data-key="carryOver">
-            <label class="form-check-label" for="fppBM_carryOver">Keep a manual B-Mode for the next show (conditions are always re-checked)</label>
+            <label class="form-check-label" for="fppBM_carryOver">Keep a manual B-Mode for the next show (triggers are always re-checked)</label>
           </div>
           <div class="form-check">
             <input class="form-check-input" type="checkbox" id="fppBM_enforceScheduleEnd" data-key="enforceScheduleEnd">
@@ -228,22 +276,6 @@
     </div>
   </div>
 
-  <div class="mb-3 position-sticky bottom-0 py-2 bg-body">
-    <button type="button" class="btn btn-success" id="fppBM_save"><i class="fas fa-save"></i> Save settings</button>
-    <span class="ms-2 small text-body-secondary" id="fppBM_dirty"></span>
-  </div>
-
-  <!-- ===== History ===== -->
-  <details class="card mb-3" data-sec="history" open>
-    <summary class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> History</h2>
-      <button type="button" class="btn btn-sm btn-outline-danger" id="fppBM_clearHistory"><i class="fas fa-trash"></i> Clear</button></summary>
-    <div class="card-body">
-      <div class="table-responsive"><table class="table table-sm mb-0">
-        <thead><tr><th scope="col" class="text-nowrap">When</th><th scope="col">What happened</th></tr></thead>
-        <tbody id="fppBM_history"></tbody></table></div>
-    </div>
-  </details>
-
   <!-- ===== Help ===== -->
   <details class="card" data-sec="help">
     <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Help</h2></summary>
@@ -265,6 +297,12 @@
         playlists exactly at the song boundary. Leave that playlist alone. Log: <code>logs/plugin-fpp-BMode.log</code>.</p>
     </div>
   </details>
+  </div>
+  <div class="mb-3 position-sticky bottom-0 py-2 bg-body" id="fppBM_saveBar">
+    <button type="button" class="btn btn-success" id="fppBM_save"><i class="fas fa-save"></i> Save settings</button>
+    <span class="ms-2 small text-body-secondary" id="fppBM_dirty"></span>
+  </div>
+
 </div>
 
 <script>
@@ -315,7 +353,7 @@
         return e;
     }
     function opt(v, label, sel) { var o = el('option', { value: v, text: label || v }); if (sel) { o.selected = true; } return o; }
-    function markDirty() { dirty = true; $('#fppBM_dirty').text('Unsaved changes'); }
+    function markDirty() { dirty = true; $('#fppBM_dirty').text('Unsaved changes'); saveBarVis(); if (cfg) { renderCoverage(); renderOffline(); } }
     function fmtTime(t) { return new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
     function hhmm(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function field(label, control, help) {
@@ -514,6 +552,7 @@
                 if (isCtl && oo.allModels) { facts.push(live ? 'all ' + live.length + ' models' : 'all its models'); }
                 else if (e.models.length) { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
                 if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
+                var by = takenOutBy(e);
                 c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
                 c.appendChild(el('div', { class: 'row g-2' }, [
                     el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: isCtl ? 'Extra models (beyond the ones on this controller)' : 'Lights (FPP models)' }), modelPicker(e, rerender),
@@ -538,9 +577,10 @@
                 c.appendChild(more);
                 var d = collapsible(key, [
                     el('span', { class: 'badge ' + k[1], text: k[0] }), nameText,
-                    el('span', { class: 'small text-body-secondary', text: facts.join(' · ') }),
+                    el('span', { class: 'small text-body-secondary', text: facts.join(' \u00b7 ') }),
                     hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
-                    removeBtn('Remove ' + (e.name || 'element'), function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); })
+                    removeBtn('Remove ' + (e.name || 'element'), function () { cfg.elements.splice(idx, 1); renderAll(); markDirty(); }),
+                    by.length ? el('span', { class: 'small text-body-secondary w-100', style: 'padding-left:1.5rem', text: 'Taken out by: ' + by.join(', ') }) : null
                 ], [c], !e._saved);
                 if (keepOpen) { d.open = true; }
                 return d;
@@ -706,12 +746,12 @@
                         result.textContent = x.error && x.triggered === undefined ? x.error : testText(r, x);
                     }).fail(function (x) { result.textContent = 'Test failed (HTTP ' + x.status + ')'; });
             });
-            var rTitle = el('strong', { text: r.name || 'New condition' });
+            var rTitle = el('strong', { text: r.name || 'New trigger' });
             var rName = input(r, 'name', 'text', { maxlength: 64 });
-            rName.addEventListener('input', function () { rTitle.textContent = r.name || 'New condition'; });
+            rName.addEventListener('input', function () { rTitle.textContent = r.name || 'New trigger'; });
             var rows = [
                 field('Name', rName),
-                field('Condition', typeSel)
+                field('Trigger', typeSel)
             ].concat(ruleParams(r)).concat([
                 el('div', { class: 'col-12' }, [el('div', { class: 'small mb-1', text: 'Takes out' }), elementChecks(r.elements, 'None ticked = all elements')]),
                 field('When it happens', actionSel)
@@ -728,16 +768,16 @@
             box.appendChild(collapsible(rkey, [
                 el('span', { class: 'badge ' + (r.enabled ? 'text-bg-success' : 'text-bg-secondary'), text: r.enabled ? 'On' : 'Off' }),
                 rTitle,
-                el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' · ' + actLabel }),
+                el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
-                removeBtn('Remove ' + (r.name || 'condition'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); })
+                removeBtn('Remove ' + (r.name || 'trigger'), function () { cfg.rules.splice(idx, 1); renderRules(); markDirty(); })
             ], [
                 el('div', { class: 'mb-2' }, [check(r, 'enabled', 'Enabled')]),
                 el('div', { class: 'row g-2' }, rows),
                 el('div', { class: 'mt-2' }, [test, result])
             ], !r._saved));
         });
-        if (!cfg.rules.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No conditions yet. Without any, B-Mode is manual only (buttons, commands, Home Assistant).' })); }
+        if (!cfg.rules.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No weather or warning triggers yet.' })); }
         $('#fppBM_countRules').text(cfg.rules.length || '');
     }
 
@@ -756,12 +796,172 @@
         $('#fppBM_emailNote').text(r.emailConfigured ? 'Blank = FPP\u2019s default To address.' : 'Set up FPP\u2019s Email settings first.');
     }
 
+    // ---------- links between setup and triggers ----------
+    function hasCheck(e) { return e.host && e.host.type !== 'none' && e.health && e.health.enabled; }
+    function hostKey(h) { return (h.type || '') + '|' + String(h.address || h.url || '').toLowerCase(); }
+    function hostedItems(ctl) {
+        if (!ctl.host || ctl.host.type === 'none') { return []; }
+        return cfg.elements.filter(function (x) { return x !== ctl && x.kind !== 'controller' && hostKey(x.host) === hostKey(ctl.host); });
+    }
+    function controllerOf(e) {
+        if (e.kind === 'controller' || !e.host || e.host.type === 'none') { return null; }
+        return cfg.elements.filter(function (c) { return c.kind === 'controller' && hostKey(c.host) === hostKey(e.host); })[0] || null;
+    }
+    function takenOutBy(e) {
+        var by = [];
+        if (hasCheck(e)) { by.push('offline check'); }
+        var c = controllerOf(e);
+        if (c) { by.push((c.name || 'its controller') + ' going out'); }
+        (cfg.rules || []).forEach(function (r) {
+            if (r.enabled !== false && (r.elements || []).indexOf(e.id) >= 0) { by.push(r.name || RULE_TYPES[r.type] || 'a trigger'); }
+        });
+        return by;
+    }
+    function renderOffline() {
+        var box = document.getElementById('fppBM_offline');
+        if (!box) { return; }
+        box.textContent = '';
+        var list = cfg.elements.filter(hasCheck);
+        $('#fppBM_countOffline').text(list.length || '');
+        if (!list.length) {
+            box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No offline checks. Turn on \u201cAct when it goes offline\u201d on an element in Setup.' }));
+            return;
+        }
+        var act = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' };
+        var htype = {};
+        HOST_TYPES.forEach(function (h) { htype[h[0]] = h[1]; });
+        list.forEach(function (e) {
+            var hv = elementHealth(e.id);
+            box.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 border-bottom py-2' }, [
+                el('strong', { text: e.name }),
+                el('span', { class: 'small text-body-secondary', text: (htype[e.host.type] || e.host.type) + ' \u00b7 ' + (act[e.health.action] || e.health.action) }),
+                el('span', { class: 'small ' + (hv && hv.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hv || 'not checked yet' }),
+                el('button', { type: 'button', class: 'btn btn-sm btn-link ms-auto p-0', text: 'Edit',
+                    on: { click: function () { editElement(e); } } })]));
+        });
+    }
+    function editElement(e) {
+        showTab('setup');
+        openSec('elements');
+        var d = document.querySelector('#fppBM_elements details[data-key="' + itemKey('el:', e) + '"]');
+        if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); }
+    }
+    // Same rules as the controller (swapcore.expand_out / choose_variant).
+    function expandOut(ids) {
+        var by = {};
+        cfg.elements.forEach(function (e) { by[e.id] = e; });
+        var out = {};
+        ids.forEach(function (i) { if (by[i]) { out[i] = true; } });
+        Object.keys(out).forEach(function (i) {
+            if (by[i].kind === 'controller') { hostedItems(by[i]).forEach(function (x) { out[x.id] = true; }); }
+        });
+        var cover = [];
+        Object.keys(out).forEach(function (i) {
+            var e = by[i];
+            if (!e.onOut.switch) { return; }
+            if (e.kind === 'controller' && hostedItems(e).length) { return; }
+            cover.push(i);
+        });
+        return { out: Object.keys(out), cover: cover };
+    }
+    function chooseVariant(show, req) {
+        var cands = [{ playlist: show.aMode, omits: [] }].concat(show.bModes || []);
+        function has(c, x) { return (c.omits || []).indexOf(x) >= 0; }
+        var full = cands.map(function (c, i) { return { c: c, i: i }; })
+            .filter(function (o) { return req.every(function (x) { return has(o.c, x); }); });
+        if (full.length) {
+            full.sort(function (a, b) { return ((a.c.omits || []).length - (b.c.omits || []).length) || (a.i - b.i); });
+            return { playlist: full[0].c.playlist, masked: [] };
+        }
+        var best = null, bk = null;
+        cands.forEach(function (c, i) {
+            var k = [req.filter(function (x) { return has(c, x); }).length,
+                -(c.omits || []).filter(function (x) { return req.indexOf(x) < 0; }).length, -i];
+            if (!bk || k[0] > bk[0] || (k[0] === bk[0] && (k[1] > bk[1] || (k[1] === bk[1] && k[2] > bk[2])))) { best = c; bk = k; }
+        });
+        return { playlist: best.playlist, masked: req.filter(function (x) { return !has(best, x); }) };
+    }
+    function renderCoverage() {
+        var box = document.getElementById('fppBM_coverage');
+        if (!box) { return; }
+        box.textContent = '';
+        var names = {}, by = {};
+        cfg.elements.forEach(function (e) { names[e.id] = e.name || e.id; by[e.id] = e; });
+        var shows = cfg.shows.filter(function (sh) { return sh.aMode; });
+        if (!cfg.elements.length || !shows.length) {
+            box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'Add elements and a show to see this.' }));
+            return;
+        }
+        shows.forEach(function (sh) {
+            var cases = [], seen = {};
+            function add(label, ids) {
+                var k = ids.slice().sort().join(',');
+                if (!ids.length || seen[k]) { return; }
+                seen[k] = 1; cases.push([label, ids]);
+            }
+            cfg.elements.forEach(function (e) { add(e.name || e.id, [e.id]); });
+            (sh.bModes || []).forEach(function (b) {
+                var ids = (b.omits || []).filter(function (x) { return names[x]; });
+                if (ids.length > 1) { add(ids.map(function (x) { return names[x]; }).join(' + '), ids); }
+            });
+            if (cfg.elements.length > 1) { add('Everything', cfg.elements.map(function (e) { return e.id; })); }
+            var rows = cases.map(function (c) {
+                var x = expandOut(c[1]), v = chooseVariant(sh, x.cover);
+                var dark = x.out.filter(function (i) { return by[i].onOut.blackout && (!by[i].onOut.switch || v.masked.indexOf(i) >= 0); });
+                var notes = [];
+                if (v.masked.length) { notes.push('not in any playlist: ' + v.masked.map(function (i) { return names[i]; }).join(', ')); }
+                if (dark.length) { notes.push('blacked out: ' + dark.map(function (i) { return names[i]; }).join(', ')); }
+                return el('tr', { class: v.masked.length ? 'table-warning' : '' }, [
+                    el('td', { text: c[0] + ' out' }),
+                    el('td', {}, [el('span', { text: v.playlist + (v.playlist === sh.aMode ? ' (A-Mode)' : '') }),
+                        notes.length ? el('div', { class: 'small text-body-secondary', text: notes.join('; ') }) : null])]);
+            });
+            if (shows.length > 1) { box.appendChild(el('div', { class: 'small fw-semibold mt-2', text: sh.aMode })); }
+            box.appendChild(el('div', { class: 'table-responsive' }, [el('table', { class: 'table table-sm mb-2' }, [
+                el('thead', {}, [el('tr', {}, [el('th', { scope: 'col', text: 'If this is out' }), el('th', { scope: 'col', text: 'B-Mode plays' })])]),
+                el('tbody', {}, rows)])]));
+        });
+    }
+
+    // ---------- tabs ----------
+    var TABS = ['status', 'setup', 'triggers', 'settings'];
+    function currentTab() {
+        var a = document.querySelector('#fppBM_tabs .nav-link.active');
+        return a ? a.getAttribute('data-tab') : 'status';
+    }
+    function saveBarVis() {
+        var bar = document.getElementById('fppBM_saveBar');
+        if (bar) { bar.classList.toggle('d-none', currentTab() === 'status' && !dirty); }
+    }
+    function showTab(name) {
+        if (TABS.indexOf(name) < 0) { name = 'status'; }
+        document.querySelectorAll('#fppBM_tabs .nav-link').forEach(function (b) {
+            var on = b.getAttribute('data-tab') === name;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('#fppBM [data-pane]').forEach(function (p) { p.classList.toggle('d-none', p.getAttribute('data-pane') !== name); });
+        try { localStorage.setItem('fppBM.tab', name); } catch (e) { /* storage unavailable */ }
+        if (history.replaceState) { history.replaceState(null, '', location.pathname + location.search + '#' + name); }
+        saveBarVis();
+    }
+    $(document).on('click', '#fppBM_tabs .nav-link', function () { showTab(this.getAttribute('data-tab')); });
+    $(document).on('click', '#fppBM [data-goto]', function (ev) { ev.preventDefault(); showTab(this.getAttribute('data-goto')); });
+    (function () {
+        var want = (location.hash || '').replace('#', '');
+        if (new URLSearchParams(location.search).get('q')) { want = 'status'; }
+        if (TABS.indexOf(want) < 0) {
+            try { want = localStorage.getItem('fppBM.tab') || 'status'; } catch (e) { want = 'status'; }
+        }
+        showTab(want);
+    })();
+
     function markSaved() {
         ['elements', 'shows', 'rules'].forEach(function (k) {
             (cfg[k] || []).forEach(function (o) { Object.defineProperty(o, '_saved', { value: true, enumerable: false, configurable: true }); });
         });
     }
-    function renderAll() { renderElements(); renderShows(); renderRules(); }
+    function renderAll() { renderElements(); renderShows(); renderRules(); renderOffline(); renderCoverage(); }
 
     function collect() {
         $('#fppBM [data-key]').each(function () {
@@ -818,7 +1018,7 @@
                     on: { click: function () { sendCommand('B-Mode - Answer', [qid, 'No'], 'Answered'); } } })]));
         });
 
-        var mon = !r.config.rules.length ? 'Off (no conditions set up)' : (!r.monitor ? 'Not running (starts with fppd; saving settings starts it)'
+        var mon = !(r.config.rules.length || (r.config.elements || []).some(hasCheck)) ? 'Off (no triggers set up)' : (!r.monitor ? 'Not running (starts with fppd; saving settings starts it)'
             : (s.window ? 'Checking now \u2014 show window until ' + hhmm(s.window[1]) : 'Waiting for the next show window'));
         $('#fppBM_monitor').text(mon);
         $('#fppBM_message').text(s.message ? s.message + (s.messageTime ? ' (' + hhmm(s.messageTime) + ')' : '') : '\u2014');
@@ -878,7 +1078,7 @@
         $.ajax({ url: API + 'status', dataType: 'json' }).done(function (r) {
             last = r;
             if (full || !cfg) { cfg = r.config; markSaved(); renderAll(); renderSettings(r); }
-            else { (cfg.elements || []).forEach(function (ee) { var hsp = document.querySelector('[data-health="' + ee.id + '"]'); var hv = elementHealth(ee.id); if (hsp && hv) { hsp.textContent = hv; } });
+            else { (cfg.elements || []).forEach(function (ee) { var hv = elementHealth(ee.id); if (hv) { document.querySelectorAll('[data-health="' + ee.id + '"]').forEach(function (hsp) { hsp.textContent = hv; hsp.classList.toggle('text-danger', hv.indexOf('OFFLINE') === 0); }); } });
                 (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
             renderStatus(r);
         });
@@ -902,7 +1102,10 @@
         var b = this, t = b.getAttribute('data-timing');
         sendCommand(b.getAttribute('data-cmd'), t ? [t, 'Manual', 'All'] : [], b.textContent.trim());
     });
-    function openSec(name) { var d = document.querySelector('#fppBM details[data-sec="' + name + '"]'); if (d) { d.open = true; } }
+    function openSec(name) {
+        var d = document.querySelector('#fppBM details[data-sec="' + name + '"]');
+        if (d) { d.open = true; var pane = d.closest('[data-pane]'); if (pane) { showTab(pane.getAttribute('data-pane')); } }
+    }
     $('#fppBM_addElement').on('click', function () { cfg.elements.push(newElement()); openSec('elements'); renderAll(); markDirty(); });
     $('#fppBM_fromFpp').on('click', function () {
         var box = document.getElementById('fppBM_discover');
@@ -915,7 +1118,7 @@
     $('#fppBM_addRule').on('click', function () {
         cfg.rules.push({ name: 'High wind', enabled: true, type: 'wind_gust', params: {}, elements: [], action: 'ask',
                          askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' });
-        openSec('conditions'); renderRules(); markDirty();
+        openSec('weather'); renderRules(); markDirty();
     });
     $('#fppBM').on('change input', '[data-key]', markDirty);
     $('#fppBM_testNotify').on('click', function () {
@@ -936,7 +1139,7 @@
         if (bad) { $.jGrowl('Every show needs an A-Mode playlist, and each B-Mode playlist must be a different playlist.', { themeState: 'danger' }); return; }
         $.ajax({ url: API + 'config', method: 'POST', contentType: 'application/json', data: JSON.stringify(c), dataType: 'json' })
             .done(function (r) {
-                if (r.ok) { cfg = r.config; markSaved(); dirty = false; $('#fppBM_dirty').text(''); renderAll(); }
+                if (r.ok) { cfg = r.config; markSaved(); dirty = false; $('#fppBM_dirty').text(''); renderAll(); saveBarVis(); }
                 $.jGrowl(r.message, { themeState: r.ok ? 'success' : 'danger' });
                 refresh(false, true);
             }).fail(function (x) { $.jGrowl('Save failed (HTTP ' + x.status + ')', { themeState: 'danger' }); });
