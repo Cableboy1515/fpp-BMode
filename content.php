@@ -32,6 +32,9 @@
   #fppBM #fppBM_subtabs { margin-left: 0; margin-right: 0; gap: .5rem; flex-wrap: nowrap; }
   #fppBM > [data-pane] > .row { margin-left: 0; margin-right: 0; }
   #fppBM #fppBM_subtabs li { margin: 0; }
+  /* Sub-tabs use the page's button blue rather than FPP's red pills. */
+  #fppBM #fppBM_subtabs { --bs-nav-pills-link-active-bg: var(--bs-primary, #0d6efd); --bs-nav-pills-link-active-color: #fff; }
+  #fppBM #fppBM_subtabs .nav-link.active, #fppBM #fppBM_subtabs .nav-link.active:hover { color: #fff; background-color: var(--bs-primary, #0d6efd); }
   #fppBM .nav-tabs .nav-link.active, #fppBM .nav-tabs .nav-link.active:hover { color: var(--bs-emphasis-color); background-color: var(--bs-body-bg); }
 </style>
 <div id="fppBM" class="container-fluid px-0">
@@ -1898,7 +1901,7 @@
             db.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, [
                 el('i', { class: 'fas fa-flask' }),
                 el('span', { class: 'me-auto' }, [el('strong', { text: 'Dry run is on. ' }), 'B-Mode only notifies you and logs what it would do; nothing switches or blacks out.']),
-                el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', text: 'Turn off dry run', on: { click: function () {
+                el('button', { type: 'button', class: 'btn btn-sm btn-light border text-dark', text: 'Turn off dry run', on: { click: function () {
                     setKey('dryRun', false); markDirty(true);
                 } } })]));
         }
