@@ -27,6 +27,11 @@ on. This Falcon Player plugin does the same for your light show.
   **Setup** (elements and shows, with a *What plays when* table worked out from
   them), **Triggers** (offline checks, weather and FPP warnings, each with its own Add
   and an on/off switch per trigger) and **Settings**.
+- **Setup guide.** A fresh install opens a six-step guide (what might sit out,
+  the playlists that replace it, what happens when something goes offline,
+  weather, notifications), with dry run on while you set up. *Skip setup* is on
+  every step, and Settings has *Run the setup guide again*. Status shows a
+  banner while dry run is on.
 - **Changes save themselves.** Switches and lists save at once, text after a
   short pause, numbers when you leave the field, and deletes after a 10-second
   Undo. While a playlist is playing, a change that would affect the show (switch

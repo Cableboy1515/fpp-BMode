@@ -306,6 +306,7 @@ DEFAULT_CONFIG = {
     "notifyMqtt": True,
     "notifyEmail": False,
     "emailTo": "",
+    "setupDone": False,      # first-run wizard finished or skipped
 }
 
 
@@ -535,7 +536,7 @@ def normalize_config(cfg):
                       ("checkSeconds", 10, 300), ("weatherMinutes", 10, 120)):
         c[k] = _int(c[k], lo, hi, DEFAULT_CONFIG[k])
     for k in ("fadeAudio", "fadeLights", "fadeIn", "carryOver", "enforceScheduleEnd", "dryRun",
-              "weatherEnabled", "notifyMqtt", "notifyEmail"):
+              "weatherEnabled", "notifyMqtt", "notifyEmail", "setupDone"):
         c[k] = bool(c[k])
     c["emailTo"] = str(c["emailTo"] or "").strip()[:200]
     if c["emailTo"] and not re.fullmatch(r"[^\s,@]+@[^\s,@]+(\s*,\s*[^\s,@]+@[^\s,@]+)*", c["emailTo"]):

@@ -34,6 +34,7 @@
 </style>
 <div id="fppBM" class="container-fluid px-0">
   <div id="fppBM_held" class="alert alert-warning d-none position-sticky top-0" style="z-index:5" role="status" aria-live="polite"></div>
+  <div id="fppBM_wizard" class="card card-body mb-3 d-none" aria-live="polite"></div>
   <ul class="nav nav-tabs nav-fill mb-3" role="tablist" id="fppBM_tabs">
     <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="status"><i class="fas fa-tachometer-alt d-none d-sm-inline"></i> Status</button></li>
     <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="setup"><i class="fas fa-layer-group d-none d-sm-inline"></i> Setup</button></li>
@@ -41,6 +42,7 @@
     <li class="nav-item" role="presentation"><button type="button" class="nav-link text-nowrap px-2" role="tab" data-tab="settings"><i class="fas fa-cog d-none d-sm-inline"></i> Settings</button></li>
   </ul>
   <div role="tabpanel" data-pane="status" class="d-none">
+  <div id="fppBM_dryBanner" class="alert alert-info d-none" role="status"></div>
   <div id="fppBM_checklist" class="card mb-3 d-none"></div>
   <p class="small text-body-secondary mb-3">
     <strong>B-Mode</strong> is what theme parks call the backup version of an attraction that runs when a key effect fails
@@ -246,6 +248,7 @@
           </div>
     <div class="form-text">Turn this on while you try things out.</div>
   </div></div>
+  <div class="mb-3"><button type="button" class="btn btn-sm btn-outline-secondary" id="fppBM_runSetup"><i class="fas fa-magic me-1"></i> Run the setup guide again</button></div>
   <div class="row g-3 mb-3">
     <div class="col-12">
       <div class="card h-100">
@@ -427,6 +430,8 @@
         editedTabs[currentTab()] = true;
         if (currentTab() === 'setup') { editedTabs['sub:' + currentSub()] = true; }
         if (cfg) { renderCoverage(); }
+        var wc = document.getElementById('fppBM_wizCov');
+        if (cfg && wc && wc.offsetParent) { renderCoverage(wc); }
         scheduleSave(fast === true ? 200 : 1500);
     }
     function scheduleSave(ms) {
@@ -793,7 +798,8 @@
         if (o.actionChosen === false) {
             t = 'Until you choose, B-Mode notifies you and asks before taking ' + what + ' out.';
         } else if (o.action === 'ask') {
-            t = (ch.length ? 'B-Mode sends a notification to ' + via + (ch.indexOf('Home Assistant') >= 0 ? ' (with Yes/No buttons)' : '') + ', and the question also appears on the Status tab.'
+            var viaAsk = ch.map(function (x) { return x === 'Home Assistant' ? 'Home Assistant (with Yes/No buttons)' : x; }).join(' and ');
+            t = (ch.length ? 'B-Mode sends a notification to ' + viaAsk + ', and the question also appears on the Status tab.'
                            : 'No notifications are set up, so the question only appears on the Status tab.') +
                 ' If nobody answers within ' + o.askTimeoutMin + ' minutes, ' + (o.askAutoSwitch ? what + ' is taken out anyway.' : 'nothing changes.');
         } else if (o.action === 'auto') {
@@ -968,8 +974,7 @@
         section('Controllers', 'From FPP\u2019s E1.31 / DDP / Art-Net outputs. FPP already pings these.', disc.controllers.map(function (c) {
             var added = have(function (e) { return e.kind === 'controller' && e.host.address === c.address; });
             return el('tr', {}, [el('td', { text: (c.description || c.address) }), el('td', { class: 'small text-body-secondary', text: c.address + ' \u00b7 ' + c.models.length + ' model(s)' }),
-                el('td', { class: 'text-end' }, [addBtn(added, function () {
-                    return newElement({ name: c.description || c.address, kind: 'controller', models: [], host: { type: 'fpp_output', address: c.address } }); })])]);
+                el('td', { class: 'text-end' }, [addBtn(added, function () { return makeController(c); })])]);
         }));
         var filter = el('input', { class: 'form-control form-control-sm mb-1', type: 'search', placeholder: 'Filter models\u2026', 'aria-label': 'Filter models' });
         box.appendChild(el('h3', { class: 'h6 mt-2 mb-1', text: 'Models' }));
@@ -983,21 +988,15 @@
             disc.models.filter(function (m) { return !q || m.name.toLowerCase().indexOf(q) >= 0; }).forEach(function (m) {
                 var added = have(function (e) { return e.kind === 'item' && e.models.length === 1 && e.models[0] === m.name; });
                 mt.appendChild(el('tr', {}, [el('td', { text: m.name }), el('td', { class: 'small text-body-secondary', text: m.controller ? 'on ' + controllerLabel(m.controller) : 'controller unknown' }),
-                    el('td', { class: 'text-end' }, [addBtn(added, function () {
-                        return newElement({ name: m.name, kind: 'item', models: [m.name], host: m.controller ? { type: 'fpp_output', address: m.controller } : { type: 'none' } }); })])]));
+                    el('td', { class: 'text-end' }, [addBtn(added, function () { return makeModel(m); })])]));
             });
         }
         filter.addEventListener('input', renderModels);
         renderModels();
         section('Other devices on the network', 'Found by FPP\u2019s MultiSync discovery.', disc.remotes.map(function (r) {
-            // A bridge gets its light data from this FPP (so blackouts reach it): check it with a ping.
-            var type = /wled/i.test(r.type || '') ? 'wled' : (r.mode && /bridge/i.test(r.mode) ? 'ping' : (r.mode && /player|remote|master/i.test(r.mode) ? 'fpp_remote' : 'ping'));
             var added = have(function (e) { return e.host.address === r.address; });
             return el('tr', {}, [el('td', { text: r.hostname || r.address }), el('td', { class: 'small text-body-secondary', text: (r.type || '') + ' \u00b7 ' + r.address }),
-                el('td', { class: 'text-end' }, [addBtn(added, function () {
-                    var h = { type: type, address: r.address };
-                    if (type === 'fpp_remote') { h.mode = /remote/i.test(r.mode || '') ? 'remote' : 'player'; }
-                    return newElement({ name: r.hostname || r.address, kind: 'custom', host: h }); })])]);
+                el('td', { class: 'text-end' }, [addBtn(added, function () { return makeRemote(r); })])]);
         }));
         (disc.errors || []).forEach(function (er) { box.appendChild(el('div', { class: 'small text-warning-emphasis', text: 'Could not read ' + er })); });
     }
@@ -1310,8 +1309,8 @@
         });
         return { playlist: best.playlist, masked: req.filter(function (x) { return !has(best, x); }) };
     }
-    function renderCoverage() {
-        var box = document.getElementById('fppBM_coverage');
+    function renderCoverage(into) {
+        var box = into || document.getElementById('fppBM_coverage');
         if (!box) { return; }
         box.textContent = '';
         var names = {}, by = {};
@@ -1350,6 +1349,225 @@
                 el('thead', {}, [el('tr', {}, [el('th', { scope: 'col', text: 'If this is out' }), el('th', { scope: 'col', text: 'B-Mode plays' })])]),
                 el('tbody', {}, rows)])]));
         });
+    }
+
+    // ---------- first-run wizard ----------
+    // Writes straight into the real settings (autosave), so leaving midway keeps
+    // what was done and the tabs show it at once.
+    var WIZ = ['Welcome', 'What might sit out', 'What plays instead', 'When something goes offline', 'Weather', 'Notifications'];
+    var wizStep = -1;
+    function wizStoredStep() { try { return parseInt(localStorage.getItem('fppBM.wiz') || '', 10); } catch (e) { return NaN; } }
+    function wizStore(n) { try { if (n === null) { localStorage.removeItem('fppBM.wiz'); } else { localStorage.setItem('fppBM.wiz', String(n)); } } catch (e) { /* storage unavailable */ } }
+    function freshInstall(c) { return !c.setupDone && !(c.elements || []).length && !(c.shows || []).length && !(c.rules || []).length; }
+    function startWizard(step) {
+        wizStep = Math.max(0, Math.min(WIZ.length - 1, step || 0));
+        wizStore(wizStep);
+        if (!disc) { loadDiscovery(false); }
+        renderWizard();
+    }
+    function endWizard(done) {
+        wizStep = -1; wizStore(null);
+        if (done) { cfg.setupDone = true; markDirty(true); }
+        document.getElementById('fppBM_wizard').classList.add('d-none');
+        document.querySelectorAll('#fppBM > [data-pane], #fppBM_tabs').forEach(function (x) { x.style.display = ''; });
+        renderAll(); showTab('status');
+        window.scrollTo(0, document.getElementById('fppBM').offsetTop);
+    }
+    function wizGo(n) { wizStep = n; wizStore(n); renderWizard(); window.scrollTo(0, document.getElementById('fppBM').offsetTop); }
+    // Shared with "Add from FPP"
+    function makeController(c) { return newElement({ name: c.description || c.address, kind: 'controller', models: [], host: { type: 'fpp_output', address: c.address } }); }
+    function makeModel(m) { return newElement({ name: m.name, kind: 'item', models: [m.name], host: m.controller ? { type: 'fpp_output', address: m.controller } : { type: 'none' } }); }
+    function remoteType(r) { return /wled/i.test(r.type || '') ? 'wled' : (r.mode && /bridge/i.test(r.mode) ? 'ping' : (r.mode && /player|remote|master/i.test(r.mode) ? 'fpp_remote' : 'ping')); }
+    function makeRemote(r) {
+        var h = { type: remoteType(r), address: r.address };
+        if (h.type === 'fpp_remote') { h.mode = /remote/i.test(r.mode || '') ? 'remote' : 'player'; }
+        return newElement({ name: r.hostname || r.address, kind: 'custom', host: h });
+    }
+    function wizToggle(find, make) {
+        return function (on) {
+            var i = cfg.elements.findIndex(find);
+            if (on && i < 0) { cfg.elements.push(make()); }
+            if (!on && i >= 0) { cfg.elements.splice(i, 1); }
+            markDirty(true);
+        };
+    }
+    function wizCheck(label, sub, checked, onChange) {
+        var id = 'fppBM_w' + Math.random().toString(36).slice(2);
+        var i = el('input', { class: 'form-check-input', type: 'checkbox', id: id });
+        i.checked = checked;
+        i.addEventListener('change', function () { onChange(i.checked); });
+        return el('div', { class: 'form-check' }, [i, el('label', { class: 'form-check-label', for: id }, [label, sub ? el('span', { class: 'small text-body-secondary ms-2', text: sub }) : null])]);
+    }
+    function renderWizard() {
+        var box = document.getElementById('fppBM_wizard');
+        document.querySelectorAll('#fppBM > [data-pane], #fppBM_tabs').forEach(function (x) { x.style.display = 'none'; });
+        box.classList.remove('d-none');
+        box.textContent = '';
+        var n = wizStep;
+        box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center mb-1' }, [
+            el('div', { class: 'small text-body-secondary', text: 'Set up B-Mode \u00b7 step ' + (n + 1) + ' of ' + WIZ.length }),
+            el('button', { type: 'button', class: 'btn btn-sm btn-link', text: 'Skip setup', on: { click: function () { endWizard(true); } } })]));
+        box.appendChild(el('div', { class: 'progress mb-3', role: 'progressbar', 'aria-valuenow': n + 1, 'aria-valuemin': 1, 'aria-valuemax': WIZ.length, style: 'height:.4rem' },
+            [el('div', { class: 'progress-bar', style: 'width:' + Math.round((n + 1) / WIZ.length * 100) + '%' })]));
+        box.appendChild(el('h2', { class: 'h4 mb-2', text: WIZ[n] }));
+        var body = el('div', { class: 'mb-3' });
+        box.appendChild(body);
+        [wizWelcome, wizElements, wizShows, wizOffline, wizWeather, wizFinish][n](body);
+        var nav = el('div', { class: 'd-flex justify-content-between align-items-center border-top pt-3' }, [
+            n > 0 ? el('button', { type: 'button', class: 'btn btn-outline-secondary', on: { click: function () { wizGo(n - 1); } } }, [el('i', { class: 'fas fa-arrow-left me-1' }), 'Back']) : el('span'),
+            n < WIZ.length - 1 ? el('button', { type: 'button', class: 'btn btn-primary', on: { click: function () { wizGo(n + 1); } } }, ['Next', el('i', { class: 'fas fa-arrow-right ms-1' })])
+                : el('button', { type: 'button', class: 'btn btn-primary', on: { click: function () { endWizard(true); } } }, [el('i', { class: 'fas fa-check me-1' }), 'Finish'])]);
+        box.appendChild(nav);
+    }
+    function wizWelcome(b) {
+        b.appendChild(el('p', { text: 'B-Mode keeps your show running when something can\u2019t take part. Your normal playlist is the A-Mode. When an element has to sit out (a controller goes offline, high wind for the mega tree, snow on the projector lens), B-Mode switches to a B-Mode playlist that leaves it out, at the matching song.' }));
+        b.appendChild(el('p', { text: 'This takes a few minutes: pick what might sit out, the playlists that replace them, and what should trigger a switch. Everything can be changed later on the tabs.' }));
+        b.appendChild(wizCheck(el('strong', { text: 'Dry run while I set up' }), 'B-Mode notifies and logs what it would do, but changes nothing', !!cfg.dryRun, function (v) { cfg.dryRun = v; markDirty(true); }));
+    }
+    function wizElements(b) {
+        b.appendChild(el('p', { text: 'Tick the parts of your show that might need to sit out. Each one is watched, so B-Mode notices when it goes offline.' }));
+        if (!disc) { b.appendChild(el('p', { class: 'text-body-secondary', text: 'Asking FPP what it knows\u2026' })); setTimeout(function () { if (wizStep === 1) { renderWizard(); } }, 1200); return; }
+        b.appendChild(el('div', { class: 'fw-semibold mt-2', text: 'Controllers' }));
+        b.appendChild(el('div', { class: 'small text-body-secondary mb-1', text: 'A controller takes all of its models with it when it goes out.' }));
+        if (!disc.controllers.length) { b.appendChild(el('div', { class: 'small text-body-secondary', text: 'None found in FPP\u2019s outputs.' })); }
+        disc.controllers.forEach(function (c) {
+            var f = function (e) { return e.kind === 'controller' && e.host.address === c.address; };
+            b.appendChild(wizCheck(c.description || c.address, c.address + ' \u00b7 ' + c.models.length + ' model(s)', cfg.elements.some(f), wizToggle(f, function () { return makeController(c); })));
+        });
+        var mdl = el('details', { class: 'mt-2' }, [el('summary', { class: 'fw-semibold', text: 'Individual models (props that sit out on their own)' })]);
+        var mb = el('div', { class: 'mt-1', style: 'max-height:16rem;overflow:auto' });
+        disc.models.forEach(function (m) {
+            var f = function (e) { return e.kind === 'item' && e.models.length === 1 && e.models[0] === m.name; };
+            mb.appendChild(wizCheck(m.name, m.controller ? 'on ' + controllerLabel(m.controller) : '', cfg.elements.some(f), wizToggle(f, function () { return makeModel(m); })));
+        });
+        if (cfg.elements.some(function (e) { return e.kind === 'item'; })) { mdl.open = true; }
+        mdl.appendChild(mb);
+        b.appendChild(mdl);
+        if (disc.remotes.length) {
+            b.appendChild(el('div', { class: 'fw-semibold mt-3', text: 'Other FPPs and devices' }));
+            disc.remotes.forEach(function (r) {
+                var f = function (e) { return e.host.address === r.address; };
+                b.appendChild(wizCheck(r.hostname || r.address, (r.type || '') + (r.mode ? ' \u00b7 ' + r.mode : '') + ' \u00b7 ' + r.address, cfg.elements.some(f), wizToggle(f, function () { return makeRemote(r); })));
+            });
+        }
+        b.appendChild(el('div', { class: 'small text-body-secondary mt-3', text: 'Something FPP doesn\u2019t know about (a projector checked by a web page, a smart plug)? Add it later under Setup \u2192 Elements \u2192 Add custom.' }));
+    }
+    function wizShows(b) {
+        if (!cfg.shows.length) { cfg.shows.push({ aMode: '', bModes: [] }); }
+        var sh = cfg.shows[0];
+        b.appendChild(el('p', { text: 'Pick your normal playlist, then the B-Mode playlists you\u2019ve made and what each one leaves out.' }));
+        b.appendChild(el('div', { class: 'row g-2 mb-2' }, [el('div', { class: 'col-12 col-md-6' }, [el('label', { class: 'form-label small mb-0', text: 'Your normal playlist (A-Mode)' }), playlistSelect(sh, 'aMode')])]));
+        var blackoutOnly = cfg.elements.length > 0 && cfg.elements.every(function (e) { return !e.onOut.switch; });
+        if (!blackoutOnly) {
+            (sh.bModes || []).forEach(function (bm, i) {
+                var sel = playlistSelect(bm, 'playlist');
+                b.appendChild(el('div', { class: 'border rounded p-2 mb-2' }, [
+                    el('div', { class: 'd-flex gap-2 align-items-end' }, [el('div', { class: 'flex-grow-1' }, [el('label', { class: 'form-label small mb-0', text: 'B-Mode playlist' }), sel]),
+                        el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger', 'aria-label': 'Remove', on: { click: function () { sh.bModes.splice(i, 1); markDirty(true); renderWizard(); } } }, [el('i', { class: 'fas fa-trash' })])]),
+                    el('div', { class: 'small mt-2 mb-1', text: 'Leaves out' }),
+                    elementChecks(bm.omits, cfg.elements.length ? '' : 'Pick elements in the previous step first.')]));
+            });
+            b.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary mb-3', on: { click: function () { sh.bModes.push({ playlist: '', omits: [] }); markDirty(true); renderWizard(); } } },
+                [el('i', { class: 'fas fa-plus me-1' }), 'Add a B-Mode playlist']));
+        }
+        b.appendChild(wizCheck('I don\u2019t have B-Mode playlists yet: black out what\u2019s out instead', 'Keeps the normal playlist playing and blacks out those elements\u2019 models',
+            blackoutOnly, function (v) { cfg.elements.forEach(function (e) { e.onOut.switch = !v; if (v) { e.onOut.blackout = e.host.type !== 'fpp_remote'; } }); markDirty(true); renderWizard(); }));
+        var cov = el('div', { class: 'mt-3', id: 'fppBM_wizCov' });
+        b.appendChild(el('div', { class: 'fw-semibold mt-3', text: 'What plays when' }));
+        b.appendChild(cov);
+        renderCoverage(cov);
+    }
+    function wizOffline(b) {
+        var watched = cfg.elements.filter(hasCheck);
+        var noHw = cfg.elements.filter(function (e) { return !e.host || e.host.type === 'none'; });
+        if (!cfg.elements.length) { b.appendChild(el('p', { text: 'You haven\u2019t picked any elements, so there\u2019s nothing to watch yet. Go back, or carry on.' })); return; }
+        b.appendChild(el('p', { text: 'B-Mode checks ' + (watched.length ? watched.map(function (e) { return e.name; }).join(', ') : 'your elements') + ' during the show. When one stops answering:' }));
+        var probe = { action: watched.length && watched[0].health.actionChosen !== false ? watched[0].health.action : '', actionChosen: true, askTimeoutMin: 15, askAutoSwitch: false };
+        var help = el('div', {});
+        ACT_OPTS.forEach(function (o) {
+            var id = 'fppBM_wa_' + o[0];
+            var r = el('input', { class: 'form-check-input', type: 'radio', name: 'fppBM_wact', id: id, value: o[0] });
+            r.checked = probe.action === o[0];
+            r.addEventListener('change', function () {
+                probe.action = o[0];
+                watched.forEach(function (e) { e.health.action = o[0]; e.health.actionChosen = true; });
+                markDirty(true);
+                help.textContent = ''; help.appendChild(actionHelp(probe, 'it'));
+            });
+            b.appendChild(el('div', { class: 'form-check' }, [r, el('label', { class: 'form-check-label', for: id, text: o[1] })]));
+        });
+        if (probe.action) { help.appendChild(actionHelp(probe, 'it')); }
+        b.appendChild(help);
+        if (noHw.length) { b.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Not checked (no hardware to reach): ' + noHw.map(function (e) { return e.name; }).join(', ') + '.' })); }
+        b.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Each element can have its own setting later under Triggers \u2192 Offline checks.' }));
+    }
+    function wizWeather(b) {
+        b.appendChild(el('p', { text: 'Optional: switch on the weather that matters for your display, and pick what it takes out.' }));
+        var loc = last && last.location;
+        b.appendChild(el('div', { class: 'small mb-2 ' + (loc ? 'text-body-secondary' : 'text-warning-emphasis'), text: loc ? 'Forecasts use this player\u2019s location from FPP\u2019s settings.'
+            : 'FPP doesn\u2019t have this player\u2019s location yet (FPP Settings \u2192 System). Forecasts need it.' }));
+        var presets = [['wind_gust', 'High wind gusts', 'High wind'], ['snowfall', 'Snow', 'Snow'], ['rain_chance', 'Rain', 'Rain']];
+        var prev = cfg.rules.filter(function (x) { return DEFAULTS[x.type] && x.actionChosen !== false; })[0];
+        presets.forEach(function (pr) {
+            var r = cfg.rules.filter(function (x) { return x.type === pr[0]; })[0];
+            var card = el('div', { class: 'border rounded p-2 mb-2' });
+            var sw = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'fppBM_wx_' + pr[0] });
+            sw.checked = !!(r && r.enabled !== false);
+            sw.addEventListener('change', function () {
+                if (sw.checked && !r) {
+                    cfg.rules.push({ name: pr[2], enabled: true, type: pr[0], params: { enter: DEFAULTS[pr[0]][0], exit: DEFAULTS[pr[0]][1] }, elements: [],
+                                     action: prev ? prev.action : 'ask', actionChosen: !!prev, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' });
+                } else if (r) { r.enabled = sw.checked; }
+                if (sw.checked) { cfg.weatherEnabled = true; }
+                markDirty(true); renderWizard();
+            });
+            card.appendChild(el('div', { class: 'form-check form-switch' }, [sw, el('label', { class: 'form-check-label fw-semibold', for: sw.id, text: pr[1] })]));
+            if (r && r.enabled !== false) {
+                card.appendChild(el('div', { class: 'row g-2' }, [field('Triggers at or above (' + UNITS[pr[0]] + ')', input(r.params, 'enter', 'number', { step: 'any', min: 0 }),
+                    pr[0] === 'snowfall' ? 'Total during the show window.' : 'Highest hour during the show window.')]));
+                card.appendChild(el('div', { class: 'small mt-2 mb-1', text: 'Takes out' }));
+                card.appendChild(elementChecks(r.elements, 'None ticked = all elements'));
+            }
+            b.appendChild(card);
+        });
+        var on = cfg.rules.filter(function (x) { return DEFAULTS[x.type] && x.enabled !== false; });
+        if (on.length) {
+            var sel = el('select', { class: 'form-select form-select-sm' });
+            var cur = on[0].actionChosen !== false ? on[0].action : '';
+            (cur ? [] : [['', 'Choose what to do\u2026']]).concat(ACT_OPTS).forEach(function (o) { sel.appendChild(opt(o[0], o[1], o[0] === cur)); });
+            sel.addEventListener('change', function () {
+                if (!sel.value) { return; }
+                on.forEach(function (x) { x.action = sel.value; x.actionChosen = true; });
+                markDirty(true); renderWizard();
+            });
+            b.appendChild(el('div', { class: 'row g-2 mt-1' }, [field('When the weather trips', sel)]));
+            if (cur) { b.appendChild(actionHelp(on[0], 'those elements')); }
+        }
+    }
+    function wizFinish(b) {
+        var mq = !!(last && last.mqttConfigured), em = !!(last && last.emailConfigured);
+        b.appendChild(el('p', { text: 'Where should B-Mode tell you (and ask you) things?' }));
+        b.appendChild(wizCheck('Home Assistant', mq ? 'through FPP\u2019s MQTT connection' : 'FPP\u2019s MQTT connection isn\u2019t set up yet', !!cfg.notifyMqtt, function (v) { cfg.notifyMqtt = v; markDirty(true); }));
+        b.appendChild(wizCheck('Email', em ? 'through FPP\u2019s Email settings' : 'FPP\u2019s Email settings aren\u2019t set up yet', !!cfg.notifyEmail, function (v) { cfg.notifyEmail = v; markDirty(true); }));
+        var res = el('span', { class: 'small ms-2' });
+        b.appendChild(el('div', { class: 'mt-2' }, [el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', on: { click: function () {
+            res.textContent = 'Sending\u2026';
+            whenSaved(function () { $.ajax({ url: API + 'testnotify', method: 'POST', dataType: 'json', timeout: 70000 }).done(function (x) {
+                var parts = [];
+                if (x.mqtt !== null && x.mqtt !== undefined) { parts.push('Home Assistant: ' + (x.mqtt ? 'sent' : 'failed')); }
+                if (x.email !== null && x.email !== undefined) { parts.push('Email: ' + (x.email ? 'sent' : 'failed')); }
+                res.textContent = parts.join(' \u00b7 ') || x.error || 'No channels are turned on.';
+            }).fail(function () { res.textContent = 'Couldn\u2019t send.'; }); });
+        } } }, [el('i', { class: 'fas fa-paper-plane me-1' }), 'Send test notification']), res]));
+        var wx = cfg.rules.filter(function (x) { return x.enabled !== false; }).map(function (x) { return x.name; });
+        var sh = cfg.shows[0];
+        b.appendChild(el('div', { class: 'fw-semibold mt-4', text: 'You\u2019re set up' }));
+        b.appendChild(el('ul', { class: 'small mb-2' }, [
+            el('li', { text: cfg.elements.length + ' element' + (cfg.elements.length === 1 ? '' : 's') + (cfg.elements.length ? ': ' + cfg.elements.map(function (e) { return e.name; }).join(', ') : '') }),
+            el('li', { text: sh && sh.aMode ? 'Show: ' + sh.aMode + ' with ' + (sh.bModes || []).filter(function (x) { return x.playlist; }).length + ' B-Mode playlist(s)' : 'No show yet' }),
+            el('li', { text: 'Offline checks: ' + cfg.elements.filter(hasCheck).length + (wx.length ? ' \u00b7 Weather: ' + wx.join(', ') : '') })]));
+        b.appendChild(wizCheck(el('strong', { text: 'Keep dry run on for now' }), 'Recommended for a night or two: see what B-Mode would do before it does it', !!cfg.dryRun, function (v) { cfg.dryRun = v; markDirty(true); }));
+        b.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'FPP warning triggers, custom devices and extra actions (smart plugs, relays) are on the Setup and Triggers tabs.' }));
     }
 
     // ---------- Setup sub-tabs (Elements / Shows) ----------
@@ -1461,7 +1679,10 @@
                 done ? null : el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': tab, 'data-sec-go': sec || null, text: 'Go' })]);
         }
         box.appendChild(el('div', { class: 'card-body' }, [
-            el('h2', { class: 'h6', text: 'Finish setting up B-Mode' }),
+            el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2' }, [
+                el('h2', { class: 'h6 mb-0', text: 'Finish setting up B-Mode' }),
+                el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', on: { click: function () { var at = wizStoredStep(); startWizard(isNaN(at) ? 0 : at); } } },
+                    [el('i', { class: 'fas fa-magic me-1' }), isNaN(wizStoredStep()) ? 'Open the setup guide' : 'Continue setup'])]),
             el('ul', { class: 'list-unstyled mb-0' }, [
                 item(hasEl, 'Add the elements that might need to sit out', 'setup', 'elements'),
                 item(hasShow, 'Add a show with a B-Mode playlist that leaves something out', 'setup', 'shows'),
@@ -1471,6 +1692,17 @@
 
     function renderStatus(r) {
         renderChecklist(r.config);
+        var db = document.getElementById('fppBM_dryBanner');
+        db.textContent = '';
+        db.classList.toggle('d-none', !r.config.dryRun);
+        if (r.config.dryRun) {
+            db.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, [
+                el('i', { class: 'fas fa-flask' }),
+                el('span', { class: 'me-auto' }, [el('strong', { text: 'Dry run is on. ' }), 'B-Mode only notifies you and logs what it would do; nothing switches or blacks out.']),
+                el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', text: 'Turn off dry run', on: { click: function () {
+                    cfg.dryRun = false; $('#fppBM_dryRun').prop('checked', false); markDirty(true);
+                } } })]));
+        }
         var s = r.state || {}, names = {};
         (r.config.elements || []).forEach(function (e) { names[e.id] = e.name; });
         var out = {};
@@ -1572,7 +1804,15 @@
     function refresh(full, preview) {
         $.ajax({ url: API + 'status', dataType: 'json' }).done(function (r) {
             last = r;
-            if (full || !cfg) { cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); renderAll(); renderSettings(r); setSaveStatus(); }
+            if (full || !cfg) {
+                var first = !cfg;
+                cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); renderAll(); renderSettings(r); setSaveStatus();
+                if (first && !r.config.setupDone && (freshInstall(r.config) || !isNaN(wizStoredStep()))) {
+                    var at = wizStoredStep();
+                    if (isNaN(at)) { cfg.dryRun = true; $('#fppBM_dryRun').prop('checked', true); markDirty(true); at = 0; }
+                    startWizard(at);
+                }
+            }
             else { (cfg.elements || []).forEach(function (ee) { var hv = elementHealth(ee.id); if (hv) { document.querySelectorAll('[data-health="' + ee.id + '"]').forEach(function (hsp) { hsp.textContent = hv; hsp.classList.toggle('text-danger', hv.indexOf('OFFLINE') === 0); }); } });
                 (cfg.rules || []).forEach(function (rr) { var sp = rr.id && document.querySelector('[data-rulestatus="' + rr.id + '"]'); if (sp) { sp.textContent = ruleStatus(rr); } }); }
             renderStatus(r);
@@ -1716,6 +1956,7 @@
         box.scrollIntoView({ block: 'nearest' });
     });
     $('#fppBM_addWarning').on('click', function () { addTrigger(WARNING_CHOICE); });
+    $('#fppBM_runSetup').on('click', function () { startWizard(0); });
     $('#fppBM').on('input', '[data-key]:not([type=number])', function () { markDirty(); });
     $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
     $('#fppBM_testNotify').on('click', function () {
