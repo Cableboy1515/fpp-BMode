@@ -144,7 +144,7 @@
         B-Mode plays the one that leaves out everything currently out, dropping as little else as possible. You only need the combinations you care about;
         anything left over is covered by the element's off-presets.</p>
       <div id="fppBM_shows"></div>
-      <h3 class="h6 mt-3 mb-1">What plays when</h3>
+      <div class="fw-semibold mt-3 mb-1">What plays when</div>
       <p class="small text-body-secondary mb-2">Worked out from your elements and shows (including unsaved changes). Rows in yellow have no playlist of their own.</p>
       <div id="fppBM_coverage"></div>
       <div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link" data-goto="triggers">Next: Triggers <i class="fas fa-arrow-right"></i></button></div>
@@ -154,57 +154,75 @@
 
   </div>
   <div role="tabpanel" data-pane="triggers" class="d-none">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <p class="small text-body-secondary mb-0 me-auto">What takes elements out: their own offline checks, weather and FPP warnings, and you.</p>
-    <button type="button" class="btn btn-primary btn-sm" id="fppBM_addRule"><i class="fas fa-plus"></i> Add trigger</button>
-  </div>
-  <div id="fppBM_ruleChooser" class="border rounded p-2 mb-3 d-none"></div>
+  <p class="small text-body-secondary mb-3">What takes elements out: their own offline checks, the weather, FPP warnings, and you.</p>
   <details class="card mb-3" data-sec="offline" open>
-    <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Offline checks <span class="badge text-bg-secondary ms-1" id="fppBM_countOffline"></span></h2></summary>
+    <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Offline checks <span class="badge text-bg-secondary ms-1" id="fppBM_countOffline"></span></h2>
+      <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addOffline"><i class="fas fa-plus"></i> Add</button>
+    </summary>
     <div class="card-body">
       <p class="small text-body-secondary">Watch an element's hardware and take it out when it stops answering. The hardware itself (address, type) is set on the element under Setup.</p>
+      <div id="fppBM_offlineChooser" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_offline"></div>
     </div>
   </details>
-  <!-- ===== Rules ===== -->
+  <!-- ===== Weather ===== -->
   <details class="card mb-3" data-sec="weather" open>
     <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Weather and FPP warnings <span class="badge text-bg-secondary ms-1" id="fppBM_countRules"></span></h2>
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Weather <span class="badge text-bg-secondary ms-1" id="fppBM_countRules"></span></h2>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_rules">Expand all</button>
         <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_rules">Collapse all</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addRule"><i class="fas fa-plus"></i> Add</button>
       </div>
     </summary>
     <div class="card-body">
-      <p class="small text-body-secondary">Forecasts and FPP warnings that take elements out. Checked only during the show window (from the lead time
-        before a scheduled show until it ends).</p>
+      <p class="small text-body-secondary">Wind, rain, snow and weather alerts in the forecast for your show.</p>
+      <div id="fppBM_ruleChooser" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_rules"></div>
+      <div class="fw-semibold mt-3 mb-1">Forecasts</div>
+      <div style="max-width:36rem">
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="fppBM_weatherEnabled" data-key="weatherEnabled">
+            <label class="form-check-label" for="fppBM_weatherEnabled">Use weather forecasts (Open-Meteo; NWS alerts in the US)</label>
+          </div>
+          <div class="form-text mb-2" id="fppBM_weatherNote"></div>
+          <div class="row g-2 mb-2">
+            <label class="col-sm-6 col-form-label" for="fppBM_weatherMinutes">Refresh the forecast every</label>
+            <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_weatherMinutes" data-key="weatherMinutes" min="10" max="120"><span class="input-group-text">min</span></div></div>
+          </div>
+      </div>
+    </div>
+  </details>
+  <!-- ===== FPP warnings ===== -->
+  <details class="card mb-3" data-sec="warnings" open>
+    <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> FPP warnings <span class="badge text-bg-secondary ms-1" id="fppBM_countWarnings"></span></h2>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_warnRules">Expand all</button>
+        <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_warnRules">Collapse all</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addWarning"><i class="fas fa-plus"></i> Add</button>
+      </div>
+    </summary>
+    <div class="card-body">
+      <p class="small text-body-secondary">A warning FPP shows (an eFuse trip, a controller it can't reach) that matches text you choose. Local, so no internet needed.</p>
+      <div id="fppBM_warnRules"></div>
     </div>
   </details>
 
   <details class="card mb-3" data-sec="when" open>
     <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> When to check</h2></summary>
     <div class="card-body">
-      <p class="small text-body-secondary">Offline checks and forecasts run only in the show window: from this long before a scheduled show until it ends.</p>
+      <p class="small text-body-secondary">All triggers run only in the show window: from this long before a scheduled show until it ends.</p>
       <div style="max-width:36rem">
-<div class="row g-2 mb-2">
+          <div class="row g-2 mb-2">
             <label class="col-sm-6 col-form-label" for="fppBM_leadHours">Start checking before a show</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_leadHours" data-key="leadHours" min="0" max="12"><span class="input-group-text">hours</span></div></div>
           </div>
-<div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="fppBM_weatherEnabled" data-key="weatherEnabled">
-            <label class="form-check-label" for="fppBM_weatherEnabled">Use weather forecasts (Open-Meteo; NWS alerts in the US)</label>
-          </div>
-          <div class="form-text mb-2" id="fppBM_weatherNote"></div>
-<div class="row g-2">
-            <label class="col-sm-6 col-form-label" for="fppBM_weatherMinutes">Refresh the forecast every</label>
-            <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_weatherMinutes" data-key="weatherMinutes" min="10" max="120"><span class="input-group-text">min</span></div></div>
-          </div>
-          <div class="row g-2 mt-2">
+          <div class="row g-2">
             <label class="col-sm-6 col-form-label" for="fppBM_checkSeconds">Device checks every</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_checkSeconds" data-key="checkSeconds" min="10" max="300"><span class="input-group-text">s</span></div></div>
           </div>
-
       </div>
     </div>
   </details>
@@ -985,10 +1003,15 @@
         return t + (x.error ? ' ' + x.error : '');
     }
     function renderRules() {
-        var box = document.getElementById('fppBM_rules');
-        box.textContent = '';
+        var wxBox = document.getElementById('fppBM_rules'), warnBox = document.getElementById('fppBM_warnRules');
+        wxBox.textContent = ''; warnBox.textContent = '';
+        var nWx = 0, nWarn = 0;
         cfg.rules.forEach(function (r, idx) {
-            var typeSel = select(r, 'type', Object.keys(RULE_TYPES).map(function (k) { return [k, RULE_TYPES[k]]; }));
+            var box = r.type === 'warning_text' ? warnBox : wxBox;
+            if (r.type === 'warning_text') { nWarn++; } else { nWx++; }
+            // The kind can change within its section (weather kinds, or FPP warning).
+            var kinds = Object.keys(RULE_TYPES).filter(function (k) { return (k === 'warning_text') === (r.type === 'warning_text'); });
+            var typeSel = select(r, 'type', kinds.map(function (k) { return [k, RULE_TYPES[k]]; }));
             var rkey = itemKey('rule:', r);
             typeSel.addEventListener('change', function () { r.params = {}; openState[rkey] = true; renderRules(); });
             var actionSel = select(r, 'action', [['ask', 'Ask me'], ['auto', 'Switch automatically, then notify'], ['notify', 'Notify only']]);
@@ -1027,21 +1050,28 @@
                 rows.push(field('When it clears', select(r, 'onClear', [['auto', 'Return automatically'], ['ask', 'Ask me before returning'], ['stay', 'Stay in B-Mode until I return it']])));
             }
             var actLabel = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' }[r.action] || r.action;
+            var sw = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', 'aria-label': 'Use ' + (r.name || 'this trigger') });
+            sw.checked = r.enabled !== false;
+            sw.addEventListener('click', function (ev) { ev.stopPropagation(); });
+            sw.addEventListener('change', function () { r.enabled = sw.checked; markDirty(true); renderRules(); });
+            if (r.enabled === false) { rTitle.classList.add('text-body-secondary'); }
             box.appendChild(collapsible(rkey, [
-                el('span', { class: 'badge ' + (r.enabled ? 'text-bg-success' : 'text-bg-secondary'), text: r.enabled ? 'On' : 'Off' }),
+                el('div', { class: 'form-check form-switch mb-0' }, [sw]),
                 rTitle,
                 el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel + ' \u00b7 takes out ' +
                     ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
                 removeBtn('Remove ' + (r.name || 'trigger'), function () { removeItem('rules', idx, r.name || 'trigger', renderAll); })
             ], [
-                el('div', { class: 'mb-2' }, [check(r, 'enabled', 'Enabled')]),
+                r.enabled === false ? el('div', { class: 'small text-body-secondary mb-2', text: 'Off: B-Mode ignores this trigger until you switch it back on.' }) : null,
                 el('div', { class: 'row g-2' }, rows),
                 el('div', { class: 'mt-2' }, [test, testHelp, result])
             ], !r._saved));
         });
-        if (!cfg.rules.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No weather or warning triggers yet.' })); }
-        $('#fppBM_countRules').text(cfg.rules.length || '');
+        if (!nWx) { wxBox.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No weather triggers yet. Use Add to watch for wind, rain, snow or a weather alert.' })); }
+        if (!nWarn) { warnBox.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No FPP warning triggers yet.' })); }
+        $('#fppBM_countRules').text(nWx || '');
+        $('#fppBM_countWarnings').text(nWarn || '');
     }
 
     function renderSettings(r) {
@@ -1498,40 +1528,38 @@
     $('#fppBM_addShow').on('click', function () { cfg.shows.push({ aMode: '', bModes: [{ playlist: '', omits: [] }] }); openSec('shows'); renderShows(); markDirty(); });
     // Add trigger: pick what kind first, then name it and set it up.
     var TRIGGER_CHOICES = [
-        ['offline', 'fa-plug', 'Element goes offline', 'A controller, player or device stops answering. Pick which element.', ''],
         ['wind_gust', 'fa-wind', 'Wind gusts', 'Gusts in the forecast during the show. Good for a mega tree or inflatables.', 'High wind'],
         ['wind_speed', 'fa-wind', 'Steady wind', 'Sustained wind speed in the forecast.', 'Steady wind'],
         ['rain_chance', 'fa-cloud-rain', 'Rain', 'Chance of rain during the show.', 'Rain'],
         ['snowfall', 'fa-snowflake', 'Snow', 'Snow expected during the show, such as snow on a projector lens.', 'Snow'],
-        ['nws_alert', 'fa-exclamation-triangle', 'Weather alert (US)', 'A National Weather Service warning or advisory for your location.', 'Weather alert'],
-        ['warning_text', 'fa-exclamation-circle', 'FPP warning', 'A warning FPP shows, such as an eFuse trip or a named controller.', 'FPP warning']
+        ['nws_alert', 'fa-exclamation-triangle', 'Weather alert (US)', 'A National Weather Service warning or advisory for your location.', 'Weather alert']
     ];
+    var WARNING_CHOICE = ['warning_text', 'fa-exclamation-circle', 'FPP warning', '', 'FPP warning'];
     function renderChooser() {
         var box = document.getElementById('fppBM_ruleChooser');
         box.textContent = '';
         var wxOff = !$('#fppBM_weatherEnabled').prop('checked');
         box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center mb-2' }, [
-            el('strong', { text: 'What should trigger B-Mode?' }),
+            el('strong', { text: 'What kind of weather?' }),
             el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
         var row = el('div', { class: 'row g-2' });
         TRIGGER_CHOICES.forEach(function (c) {
-            var wx = c[0] !== 'warning_text' && c[0] !== 'offline';
+            var wx = true;
             row.appendChild(el('div', { class: 'col-12 col-sm-6 col-xl-4' }, [
                 el('button', { type: 'button', class: 'list-group-item list-group-item-action border rounded w-100 h-100 text-start p-2', on: { click: function () { addTrigger(c); } } }, [
                     el('div', { class: 'fw-semibold' }, [el('i', { class: 'fas ' + c[1] + ' me-2' }), c[2]]),
-                    el('div', { class: 'small text-body-secondary', text: c[3] + (wx && wxOff ? ' (Forecasts are off under When to check.)' : '') })])]));
+                    el('div', { class: 'small text-body-secondary', text: c[3] + (wx && wxOff ? ' (Forecasts are off below.)' : '') })])]));
         });
         box.appendChild(row);
     }
     function addTrigger(c) {
-        if (c[0] === 'offline') { return chooseOffline(); }
         var r = { name: c[4], enabled: true, type: c[0], params: {}, elements: [], action: 'ask',
                   askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' };
         cfg.rules.push(r);
         openState[itemKey('rule:', r)] = true;
         document.getElementById('fppBM_ruleChooser').classList.add('d-none');
-        openSec('weather'); renderRules(); markDirty();
-        var d = document.querySelector('#fppBM_rules details[data-key="' + itemKey('rule:', r) + '"]');
+        openSec(c[0] === 'warning_text' ? 'warnings' : 'weather'); renderRules(); markDirty();
+        var d = document.querySelector('#fppBM details[data-key="' + itemKey('rule:', r) + '"]');
         if (d) {
             d.open = true;
             d.scrollIntoView({ block: 'start' });
@@ -1541,7 +1569,7 @@
     }
     // "Element goes offline": pick the element, then its check is switched on.
     function chooseOffline() {
-        var box = document.getElementById('fppBM_ruleChooser');
+        var box = document.getElementById('fppBM_offlineChooser');
         box.textContent = '';
         box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center mb-2' }, [
             el('strong', { text: 'Which element should B-Mode watch?' }),
@@ -1565,7 +1593,6 @@
                 'Can\u2019t be checked yet (no hardware set): ' + none.map(function (e) { return e.name; }).join(', ') + '. ',
                 el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 align-baseline', text: 'Set it on the element', on: { click: function () { editElement(none[0]); } } })]));
         }
-        box.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-link px-0 mt-1', text: '\u2190 Other kinds of trigger', on: { click: renderChooser } }));
     }
     // Banner after adding from FPP.
     var addedNow = [];
@@ -1584,11 +1611,19 @@
     }
     $('#fppBM_addRule').on('click', function () {
         var box = document.getElementById('fppBM_ruleChooser');
-        showTab('triggers');
+        openSec('weather');
         renderChooser();
         box.classList.remove('d-none');
         box.scrollIntoView({ block: 'nearest' });
     });
+    $('#fppBM_addOffline').on('click', function () {
+        var box = document.getElementById('fppBM_offlineChooser');
+        openSec('offline');
+        chooseOffline();
+        box.classList.remove('d-none');
+        box.scrollIntoView({ block: 'nearest' });
+    });
+    $('#fppBM_addWarning').on('click', function () { addTrigger(WARNING_CHOICE); });
     $('#fppBM').on('input', '[data-key]:not([type=number])', function () { markDirty(); });
     $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
     $('#fppBM_testNotify').on('click', function () {

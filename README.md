@@ -25,7 +25,8 @@ on. This Falcon Player plugin does the same for your light show.
   FPP warning. Buttons and Home Assistant can take elements out too.
 - The page has four tabs: **Status** (with a setup checklist until you're done),
   **Setup** (elements and shows, with a *What plays when* table worked out from
-  them), **Triggers** (offline checks, weather and FPP warnings) and **Settings**.
+  them), **Triggers** (offline checks, weather and FPP warnings, each with its own Add
+  and an on/off switch per trigger) and **Settings**.
 - **Changes save themselves.** Switches and lists save at once, text after a
   short pause, numbers when you leave the field, and deletes after a 10-second
   Undo. While a playlist is playing, a change that would affect the show (switch
