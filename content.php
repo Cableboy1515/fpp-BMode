@@ -371,7 +371,7 @@
         wind_gust: 'Forecast wind gusts', wind_speed: 'Forecast sustained wind', rain_chance: 'Forecast chance of rain',
         snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', warning_text: 'FPP warning contains text'
     };
-    var HOST_TYPES = [['none', 'No check'], ['fpp_output', 'FPP output controller (FPP pings it)'], ['fpp_remote', 'Remote FPP player'],
+    var HOST_TYPES = [['none', 'No check'], ['fpp_output', 'FPP output controller (FPP pings it)'], ['fpp_remote', 'Another FPP (remote or player)'],
         ['wled', 'WLED device'], ['ping', 'Ping an address'], ['tcp', 'Port is open'], ['http', 'Web page answers']];
     HOST_TYPES[0][1] = 'None (can\u2019t be checked)';
     var disc = null;   // what FPP knows (Add from FPP)
@@ -687,6 +687,29 @@
             health: { enabled: true, action: 'ask', actionChosen: false, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
             onOut: { switch: true, blackout: true, blackoutNow: false, allModels: true, offPresets: [], onPresets: [] } }, o || {});
     }
+    // The tag shown on an element: what it is, worked out from how B-Mode knows it.
+    function fppMode(e) {
+        var rs = last && last.state && last.state.rules && last.state.rules['health-' + e.id];
+        var m = rs && rs.value && String(rs.value).match(/\b(remote|player|master|bridge)\b/i);
+        if (m) { return /remote/i.test(m[1]) ? 'remote' : /bridge/i.test(m[1]) ? 'bridge' : 'player'; }
+        return e.host.mode || 'remote';
+    }
+    function tagOf(e) {
+        var n = (e.models || []).length;
+        if (e.kind === 'controller') { return { label: 'Controller', cls: 'text-bg-info', tip: 'Controller: FPP sends it light data (from FPP\u2019s channel outputs).' }; }
+        if (e.host && e.host.type === 'fpp_remote') {
+            var md = fppMode(e);
+            if (md === 'bridge') { return { label: 'Bridge', cls: 'text-bg-secondary', tip: 'Bridge: an FPP in bridge mode that gets its light data from this one. To black out its lights, add it as a controller too.' }; }
+            return md === 'player'
+                ? { label: 'Player', cls: 'bg-primary-subtle text-primary-emphasis border border-primary-subtle', tip: 'Player: another FPP running its own show (found through MultiSync).' }
+                : { label: 'Remote', cls: 'text-bg-primary', tip: 'Remote: an FPP in remote mode, playing its own copy of the show in sync with this one.' };
+        }
+        if (e.host && e.host.type === 'wled') { return { label: 'WLED', cls: 'bg-info-subtle text-info-emphasis border border-info-subtle', tip: 'WLED: a WLED device FPP has found.' }; }
+        if (e.kind === 'item' || (e.kind === 'custom' && (!e.host || e.host.type === 'none') && n)) {
+            return { label: n > 1 ? 'Models' : 'Model', cls: 'text-bg-secondary', tip: (n > 1 ? 'Models: FPP models picked together.' : 'Model: an FPP model.') + (n ? '' : ' (No models linked yet.)') };
+        }
+        return { label: 'Custom', cls: 'text-bg-light border', tip: 'Custom: something FPP doesn\u2019t know about, checked its own way.' };
+    }
     function elementHealth(id) {
         var rs = last && last.state && last.state.rules && last.state.rules['health-' + id];
         if (!rs) { return null; }
@@ -835,7 +858,6 @@
     function renderElements() {
         var box = document.getElementById('fppBM_elements');
         box.textContent = '';
-        var KIND = { controller: ['Controller', 'text-bg-info'], item: ['Item', 'text-bg-secondary'], custom: ['Custom', 'text-bg-light border'] };
         // Items sit inside their controller's card; folding the controller folds them.
         var cardOf = {};
         cfg.elements.forEach(function (e, idx) {
@@ -844,7 +866,7 @@
             function rerender() { var fresh = build(true); card.replaceWith(fresh); card = fresh; }
             function build(keepOpen) {
                 var c = el('div', {});
-                var k = KIND[e.kind] || KIND.custom;
+                var k = tagOf(e);
                 var key = itemKey('el:', e);
                 var hs = elementHealth(e.id);
                 var hosted = e.kind === 'controller' ? cfg.elements.filter(function (x) { return controllerOf(x) === e; }) : [];
@@ -859,8 +881,10 @@
                 if (hosted.length) { facts.push(hosted.length + ' item' + (hosted.length > 1 ? 's' : '')); }
                 if (isCtl && oo.allModels) { facts.push(live ? 'all ' + live.length + ' models' : 'all its models'); }
                 else if (e.models.length && e.host.type !== 'fpp_remote') { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
+                else if (e.kind === 'item') { facts.push('no models'); }
                 if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
                 var by = takenOutBy(e);
+                c.appendChild(el('div', { class: 'small text-body-secondary mb-2' }, [el('span', { class: 'badge me-1 ' + k.cls, text: k.label }), k.tip]));
                 c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
                 var isRemote = e.host.type === 'fpp_remote';
                 if (isRemote) { oo.blackout = false; }
@@ -889,7 +913,7 @@
                 if (oo.offPresets.length || oo.onPresets.length) { more.open = true; }
                 c.appendChild(more);
                 var d = collapsible(key, [
-                    el('span', { class: 'badge ' + k[1], text: k[0] }), nameText,
+                    el('span', { class: 'badge ' + k.cls, text: k.label, title: k.tip }), nameText,
                     el('span', { class: 'small text-body-secondary', text: facts.join(' \u00b7 ') }),
                     hs ? el('span', { class: 'small ' + (hs.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hs }) : null,
                     removeBtn('Remove ' + (e.name || 'element'), function () { removeItem('elements', idx, e.name || 'element', renderAll); }),
@@ -971,7 +995,9 @@
             var added = have(function (e) { return e.host.address === r.address; });
             return el('tr', {}, [el('td', { text: r.hostname || r.address }), el('td', { class: 'small text-body-secondary', text: (r.type || '') + ' \u00b7 ' + r.address }),
                 el('td', { class: 'text-end' }, [addBtn(added, function () {
-                    return newElement({ name: r.hostname || r.address, kind: 'custom', host: { type: type, address: r.address } }); })])]);
+                    var h = { type: type, address: r.address };
+                    if (type === 'fpp_remote') { h.mode = /remote/i.test(r.mode || '') ? 'remote' : 'player'; }
+                    return newElement({ name: r.hostname || r.address, kind: 'custom', host: h }); })])]);
         }));
         (disc.errors || []).forEach(function (er) { box.appendChild(el('div', { class: 'small text-warning-emphasis', text: 'Could not read ' + er })); });
     }

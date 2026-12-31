@@ -331,6 +331,8 @@ def normalize_host(h):
     out["address"] = addr
     if t == "tcp":
         out["port"] = _int(h.get("port"), 1, 65535, 80)
+    if t == "fpp_remote" and h.get("mode") in ("remote", "player"):
+        out["mode"] = h["mode"]          # as FPP's MultiSync list reported it (display only)
     return out
 
 

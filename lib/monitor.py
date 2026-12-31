@@ -121,7 +121,10 @@ def check_device(rule, info):
                 _, body = _get("http://%s/api/fppd/status" % p["host"])
                 st = json.loads(body)
                 ok = isinstance(st, dict) and "status_name" in st and st.get("fppd", "running") != "Not Running"
-                return not ok, (st.get("status_name") if ok else "fppd not running"), None
+                # Its mode (remote / player) rides along so the page can show the right tag.
+                mode = str(st.get("mode_name") or "").lower() if ok else ""
+                detail = st.get("status_name") if ok else "fppd not running"
+                return not ok, (detail + " \u00b7 " + mode if mode else detail), None
             except (urllib.error.URLError, OSError, ValueError):
                 return True, "unreachable", None
         if t == "wled":
