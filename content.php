@@ -1142,7 +1142,7 @@
             box.appendChild(collapsible(rkey, [
                 el('div', { class: 'form-check form-switch mb-0' }, [sw]),
                 rTitle,
-                r.actionChosen === false ? el('span', { class: 'badge text-bg-warning', text: 'Choose what happens' }) : null,
+                r.actionChosen === false && r.enabled !== false ? el('span', { class: 'badge text-bg-warning', text: 'Choose what happens' }) : null,
                 el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel + ' \u00b7 takes out ' +
                     ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
@@ -1392,6 +1392,7 @@
     // what was done and the tabs show it at once.
     var WIZ = ['Welcome', 'What might sit out', 'What plays instead', 'When something goes offline', 'Weather', 'Notifications'];
     var wizStep = -1;
+    var wizMade = [];      // triggers this run of the guide created (switching one off removes it)
     function wizStoredStep() { try { return parseInt(localStorage.getItem('fppBM.wiz') || '', 10); } catch (e) { return NaN; } }
     function wizStore(n) { try { if (n === null) { localStorage.removeItem('fppBM.wiz'); } else { localStorage.setItem('fppBM.wiz', String(n)); } } catch (e) { /* storage unavailable */ } }
     function freshInstall(c) { return !c.setupDone && !(c.elements || []).length && !(c.shows || []).length && !(c.rules || []).length; }
@@ -1592,9 +1593,15 @@
             var sw = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'fppBM_wx_' + pr[0] });
             sw.checked = !!(r && r.enabled !== false);
             sw.addEventListener('change', function () {
+                if (!sw.checked && r && wizMade.indexOf(r) >= 0) {
+                    cfg.rules.splice(cfg.rules.indexOf(r), 1);
+                    wizMade.splice(wizMade.indexOf(r), 1);
+                    markDirty(true); renderWizard(); return;
+                }
                 if (sw.checked && !r) {
                     cfg.rules.push({ name: pr[2], enabled: true, type: pr[0], params: { enter: DEFAULTS[pr[0]][0], exit: DEFAULTS[pr[0]][1] }, elements: [],
                                      action: prev ? prev.action : 'ask', actionChosen: !!prev, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' });
+                    wizMade.push(cfg.rules[cfg.rules.length - 1]);
                 } else if (r) { r.enabled = sw.checked; }
                 if (sw.checked) { setKey('weatherEnabled', true); }
                 markDirty(true); renderWizard();
