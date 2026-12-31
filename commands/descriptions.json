@@ -45,6 +45,18 @@
 				"default": "",
 				"help": "Optional. A B-Mode playlist from the Shows section: takes out exactly what it leaves out (replacing any earlier manual choice); Elements is then ignored.",
 				"contentListUrl": "api/plugin/fpp-BMode/bModeNames"
+			},
+			{
+				"name": "how",
+				"type": "string",
+				"description": "How",
+				"optional": true,
+				"default": "Switch",
+				"help": "Black out only: keep the current playlist and black out the elements' models instead of switching.",
+				"contents": [
+					"Switch",
+					"Black out only"
+				]
 			}
 		]
 	},

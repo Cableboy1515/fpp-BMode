@@ -126,6 +126,25 @@ def required(s):
     return out
 
 
+def blackout_only(s):
+    """Elements out only through "black out only" requests (they don't count
+    towards choosing a playlist, and are blacked out whatever their setting)."""
+    normal, bo = set(), set()
+    for src in s["sources"].values():
+        (bo if src.get("blackoutOnly") else normal).update(src.get("elements") or [])
+    return bo - normal
+
+
+def out_cover(cfg, s):
+    """(elements out, elements the playlist must cover)."""
+    req, cover = core.expand_out(cfg, required(s))
+    bo = blackout_only(s)
+    if bo:
+        normal = required(s) - bo
+        cover = core.expand_out(cfg, normal)[1]
+    return req, cover
+
+
 def add_source(s, sid, elements, label, auto):
     src = s["sources"].get(sid)
     if src:
@@ -290,7 +309,7 @@ def element_models(e, layout):
     return res
 
 
-def action_delta(cfg, applied, out, all_now=False, s=None):
+def action_delta(cfg, applied, out, all_now=False, s=None, force=None):
     """FPP commands for elements going out / coming back.
 
     Returns (at_switch, now): blackouts flagged "blackout immediately" go in
@@ -301,13 +320,14 @@ def action_delta(cfg, applied, out, all_now=False, s=None):
     going = [e["id"] for e in cfg["elements"] if e["id"] in out - applied]
     coming = [e["id"] for e in cfg["elements"] if e["id"] in applied - out]
     blacked = (s.setdefault("blacked", {}) if s is not None else {})
+    force = set(force or ())
     layout = None
-    if any(by[i]["onOut"]["blackout"] for i in going + coming):
+    if any(by[i]["onOut"]["blackout"] or i in force for i in going + coming):
         layout = fpp_layout()
     at, now = [], []
     for eid in going:
         oo = by[eid]["onOut"]
-        if oo["blackout"]:
+        if oo["blackout"] or eid in force:
             models = element_models(by[eid], layout)
             if models:
                 (now if oo["blackoutNow"] or all_now else at).append(
@@ -360,13 +380,14 @@ def settle(s, playlist, req):
 def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     """Make the show match the required set of out elements."""
     timing = timing or cfg["defaultTiming"]
-    req, cover = core.expand_out(cfg, required(s))
+    req, cover = out_cover(cfg, s)
+    force = blackout_only(s)
     applied = set(s.get("applied") or [])
     show, cur = core.find_show(cfg["shows"], info["playlist"]) if info["playing"] else (None, None)
 
     if not show:
         if req != applied:
-            at, now = action_delta(cfg, applied, req, s=s)
+            at, now = action_delta(cfg, applied, req, s=s, force=force)
             run_actions(now + at)
             note(s, "%s%s (no show playing; presets applied)" % (mode_label(cfg, req), reason), "mode")
         if s.get("pending"):
@@ -376,22 +397,47 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
 
     target = core.choose_variant(show, cover)
     if target["playlist"] == cur["playlist"]:
-        if s.get("pending"):
-            disarm(s)
+        p = s.get("pending")
         if req != applied:
-            at, now = action_delta(cfg, applied, req, s=s)
+            at, now = action_delta(cfg, applied, req, s=s, force=force)
+            if p and p.get("same") and p.get("required") == sorted(req) and timing == "song":
+                return                          # already armed for exactly this
+            if p:
+                disarm(s)
+            # Blackouts (and presets) at the end of the song: hand off into the
+            # same playlist at the next song, running the commands in between.
+            if timing == "song" and at:
+                t = plan(cfg, info, cur["playlist"], cur["playlist"])
+                if t["row"] is not None or t["random"]:
+                    run_actions(now)
+                    capture_schedule_end(cfg, s, info)
+                    C.save_playlist(core.handoff_playlist(C.HANDOFF, at, cur["playlist"], t["row"],
+                                                          info["repeat"], t["random"]))
+                    C.command("Insert Playlist After Current", C.HANDOFF, -1, -1)
+                    s["pending"] = {"target": cur["playlist"], "required": sorted(req), "waiting": False,
+                                    "armedAt": int(C.NOW()), "label": t["name"] if not t["random"] else "a random item",
+                                    "row": t["row"], "how": t["how"], "from": cur["playlist"], "same": True,
+                                    "fromIndex": info["index"], "immediate": [x for x in now]}
+                    extra = (" Masked by presets: %s." % ", ".join(element_names(cfg, target["masked"]))
+                             if target["masked"] else "")
+                    msg = "%s%s: when this song ends.%s" % (mode_label(cfg, req), reason, extra)
+                    note(s, msg, "mode")
+                    notify.send(cfg, "B-Mode", msg)
+                    return
             run_actions(now + at)
             extra = (" Masked by presets: %s." % ", ".join(element_names(cfg, target["masked"]))
                      if target["masked"] else "")
             note(s, "%s%s.%s" % (mode_label(cfg, req), reason, extra), "mode")
             notify.send(cfg, "B-Mode", "%s%s.%s" % (mode_label(cfg, req), reason, extra))
+        elif p:
+            disarm(s)
         settle(s, cur["playlist"], req)
         return
 
     p = s.get("pending")
     if p and p.get("target") == target["playlist"] and p.get("required") == sorted(req) and timing == "song":
         return                                  # already armed for exactly this
-    presets, now_actions = action_delta(cfg, applied, req, s=s)
+    presets, now_actions = action_delta(cfg, applied, req, s=s, force=force)
     # A show that has only just started (first item, not seen before) is
     # swapped from the top instead of matched mid-song.
     fresh = fresh_ok and info["index"] <= 1 and s.get("seen") != info["playlist"]
@@ -470,7 +516,7 @@ def finish(cfg, s, info):
 # --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
-def do_request(action, timing, origin, elements_arg="", playlist_arg=""):
+def do_request(action, timing, origin, elements_arg="", playlist_arg="", how_arg=""):
     cfg, info = C.load_config(), C.status_info(C.get_status())
     timing = {"end of song": "song", "song": "song", "now": "now"}.get(str(timing).lower(), cfg["defaultTiming"])
     auto = str(origin).lower().startswith("auto")
@@ -480,7 +526,17 @@ def do_request(action, timing, origin, elements_arg="", playlist_arg=""):
         if action == "toggle":
             action = "return" if required(s) or (s.get("pending") and s["pending"].get("required")) else "enter"
         els = parse_elements(cfg, elements_arg)
-        if action == "enter" and str(playlist_arg or "").strip():
+        if action == "enter" and "black" in str(how_arg or "").lower():
+            # Black out only: the show keeps its playlist; these just go dark.
+            if not els:
+                note(s, "Black out ignored: no elements given", "error")
+            else:
+                bsid = sid + "-blackout"
+                add_source(s, bsid, els, ("Home Assistant / automation" if auto else "Manual") + ": black out only", auto)
+                s["sources"][bsid]["blackoutOnly"] = True
+                C.history("manual", "Black out %s requested by %s" % (", ".join(element_names(cfg, els)), sid))
+                reconcile(cfg, s, info, timing)
+        elif action == "enter" and str(playlist_arg or "").strip():
             # A chosen B-Mode playlist: the manual selection becomes exactly
             # what it leaves out (conditions still add theirs on top).
             show, _ = core.find_show(cfg["shows"], info["playlist"]) if info["playing"] else (None, None)
@@ -566,8 +622,8 @@ def impact(new_raw):
     live = bool(info["playing"]) or bool(s_old.get("pending"))
     out = {"live": live, "playing": info.get("playlist") if info["playing"] else "", "impacts": [], "trips": []}
     names = lambda cfg, ids: ", ".join(element_names(cfg, sorted(ids)))  # noqa: E731
-    req_old, cov_old = core.expand_out(old, required(s_old))
-    req_new, cov_new = core.expand_out(new, required(s_new))
+    req_old, cov_old = out_cover(old, s_old)
+    req_new, cov_new = out_cover(new, s_new)
     imp = out["impacts"]
     for e in sorted(req_new - req_old):
         imp.append("take out " + names(new, [e]))
@@ -694,10 +750,12 @@ def do_event():
         p = s.get("pending")
         name = info["playlist"]
         if p and not p.get("waiting"):
-            if name == p["target"]:
+            if name == p["target"] and not (p.get("same") and info["index"] == p.get("fromIndex")):
                 s["pending"] = None
                 settle(s, name, set(p["required"]))
                 note(s, "%s: now playing %s at '%s'" % (mode_label(cfg, set(p["required"])), name, p.get("label", "")), "mode")
+            elif p.get("same") and name == p["target"]:
+                pass                            # still the same song: wait for the handoff
             elif info["playing"] and name not in (p.get("from"), C.HANDOFF):
                 disarm(s, "Pending mode change dropped: %s was started instead" % name)
             elif not info["playing"] and C.NOW() - p.get("armedAt", 0) > 5:
@@ -708,7 +766,7 @@ def do_event():
             reconcile(cfg, s, info)
         elif info["playing"]:
             show, cur = core.find_show(cfg["shows"], name)
-            if show and core.choose_variant(show, core.expand_out(cfg, required(s))[1])["playlist"] != cur["playlist"]:
+            if show and core.choose_variant(show, out_cover(cfg, s)[1])["playlist"] != cur["playlist"]:
                 reconcile(cfg, s, info, fresh_ok=True)  # e.g. the scheduler started the A-Mode playlist
         if not info["playing"] and s.get("seen") and not cfg["carryOver"]:
             for k in ("manual", "external"):
@@ -912,7 +970,7 @@ def main(argv):
     arg = lambda i, d="": argv[i] if len(argv) > i else d  # noqa: E731
     try:
         if a == "request":
-            do_request(arg(2, "toggle"), arg(3, "Default"), arg(4, "Manual"), arg(5, "All"), arg(6, ""))
+            do_request(arg(2, "toggle"), arg(3, "Default"), arg(4, "Manual"), arg(5, "All"), arg(6, ""), arg(7, ""))
         elif a == "cancel":
             do_cancel()
         elif a == "answer":

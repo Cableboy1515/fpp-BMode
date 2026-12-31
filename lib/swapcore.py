@@ -347,16 +347,18 @@ def normalize_element(e, ids):
     hl = e.get("health") if isinstance(e.get("health"), dict) else {}
     oo = e.get("onOut") if isinstance(e.get("onOut"), dict) else {}
     host = normalize_host(e.get("host"))
+    kind = e.get("kind") if e.get("kind") in ELEMENT_KINDS else "custom"
     # A remote player drives its own lights: an overlay here can't reach them.
     blackout = bool(oo.get("blackout", True)) and host["type"] != "fpp_remote"
     return {
         "id": eid,
         "name": str(e["name"]).strip()[:48],
-        "kind": e.get("kind") if e.get("kind") in ELEMENT_KINDS else "custom",
+        "kind": kind,
         "models": _names(e.get("models"), 1000),
         "host": host,
         "health": {
-            "enabled": bool(hl.get("enabled", True)),
+            # A model has no hardware of its own: it's covered by its controller's check.
+            "enabled": bool(hl.get("enabled", True)) and kind != "item",
             # Until you choose (actionChosen false) it behaves as "ask".
             "action": hl.get("action") if hl.get("action") in ("notify", "ask", "auto") else "ask",
             "actionChosen": bool(hl.get("actionChosen", True)),

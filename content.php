@@ -17,6 +17,7 @@
   #fppBM .form-check .form-check-input { float: left; width: 1.25em; height: 1.25em; margin: .125em 0 0 -1.85em;
     box-shadow: none; border-radius: .25em; vertical-align: top; }
   #fppBM .form-check .form-check-input:checked[type=checkbox] { background-size: .85em; }
+  #fppBM .form-check .form-check-input[type=radio] { border-radius: 50%; }
   #fppBM .form-switch { padding-left: 2.9em; }
   #fppBM .form-switch .form-check-input { width: 2.4em; height: 1.35em; margin: .075em 0 0 -2.9em; border-radius: 2em;
     border: 1px solid var(--bs-border-color); background-color: var(--bs-secondary-bg);
@@ -686,10 +687,13 @@
         return c ? (c.description ? c.description + ' (' + addr + ')' : addr) : addr;
     }
     function newElement(o) {
-        return Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
+        var e = Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
             models: [], host: { type: 'none' },
             health: { enabled: true, action: 'ask', actionChosen: false, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
             onOut: { switch: true, blackout: true, blackoutNow: false, allModels: true, offPresets: [], onPresets: [] } }, o || {});
+        setOutMode(e, defaultOutMode(e));
+        if (e.kind === 'item') { e.health.enabled = false; }
+        return e;
     }
     // The tag shown on an element: what it is, worked out from how B-Mode knows it.
     function fppMode(e) {
@@ -828,6 +832,61 @@
     }
 
     // Offline check settings (edited on the Triggers tab).
+    // "When it's out": black it out / switch playlists / switch only (stored as onOut.switch + onOut.blackout).
+    var OUT_MODES = [
+        ['black', 'Black it out (keep the show playing)', 'The playlist carries on; only its pixels go dark. Pixels further down the same string keep their data.'],
+        ['switch', 'Switch to a B-Mode playlist', 'Plays the B-Mode playlist that leaves it out. Anything that playlist still uses is blacked out.'],
+        ['switchOnly', 'Switch playlists only', 'Plays the B-Mode playlist that leaves it out, without blacking anything out.']];
+    function outMode(e) { return !e.onOut.switch ? 'black' : (e.onOut.blackout ? 'switch' : 'switchOnly'); }
+    function setOutMode(e, m) { e.onOut.switch = m !== 'black'; e.onOut.blackout = m !== 'switchOnly'; }
+    function defaultOutMode(e) {
+        if (e.host && e.host.type === 'fpp_remote') { return 'switchOnly'; }
+        if (e.kind === 'controller') { return 'switch'; }
+        if ((e.models || []).length) { return 'black'; }
+        return 'switchOnly';
+    }
+    function outModeChoice(e, canBlack, isRemote, rerender) {
+        var cur = outMode(e);
+        if (!canBlack && cur !== 'switchOnly') { cur = 'switchOnly'; }
+        var name = 'fppBM_om_' + (e.id || Math.random().toString(36).slice(2));
+        var box = el('div', {});
+        OUT_MODES.forEach(function (m) {
+            var off = !canBlack && m[0] !== 'switchOnly';
+            var id = name + '_' + m[0];
+            var r = el('input', { class: 'form-check-input', type: 'radio', name: name, id: id, value: m[0] });
+            r.checked = cur === m[0]; r.disabled = off;
+            r.addEventListener('change', function () { setOutMode(e, m[0]); markDirty(true); rerender(); });
+            box.appendChild(el('div', { class: 'form-check mb-1' }, [r, el('label', { class: 'form-check-label' + (off ? ' text-body-secondary' : ''), for: id }, [m[1],
+                cur === m[0] ? el('div', { class: 'small text-body-secondary', text: m[2] }) : null])]));
+        });
+        if (isRemote) { box.appendChild(el('div', { class: 'small text-body-secondary', text: 'Its lights go dark with it. To darken it while it\u2019s still running (snow on a projector lens, say), add an extra action below, such as a smart plug or a command.' })); }
+        else if (!canBlack) { box.appendChild(el('div', { class: 'small text-body-secondary', text: 'To black it out instead, link its FPP models.' })); }
+        return box;
+    }
+    // A model is covered by its controller's check.
+    function modelController(e) {
+        if (e.kind !== 'item' || !e.host || e.host.type !== 'fpp_output' || !e.host.address) { return null; }
+        return { address: e.host.address, element: controllerOf(e) };
+    }
+    function watchController(address, after) {
+        var known = disc && disc.controllers.filter(function (c) { return c.address === address; })[0];
+        var ne = makeController(known || { address: address, description: '', models: [] });
+        cfg.elements.push(ne);
+        markDirty(true);
+        renderAll();
+        if (after) { after(ne); }
+        return ne;
+    }
+    function modelLine(e) {
+        var mc = modelController(e);
+        if (!mc) { return null; }
+        var ce = mc.element;
+        return el('div', { class: 'd-flex flex-wrap align-items-center gap-2 bg-body-tertiary rounded px-2 py-1 mt-2 small' }, [
+            el('span', { class: 'flex-grow-1', style: 'min-width:12rem' }, [el('i', { class: 'fas fa-plug me-1' }), 'On controller ' + (ce ? ce.name : controllerLabel(mc.address)) + ' (from FPP) \u00b7 ' + (ce && ce.health.enabled ? 'watched by its check' : (ce ? 'its check is off' : 'not watched'))]),
+            !ce ? el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 ms-auto', text: 'Watch that controller', on: { click: function () { watchController(mc.address, function (ne) { editCheck(ne); }); } } })
+                : el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 ms-auto', text: 'Triggers', on: { click: function () { editCheck(ce); } } })]);
+    }
+
     function healthEditor(e, rerender) {
         var hl = e.health, rows = [];
         rows.push(actionSelect(hl, 'When it goes offline', rerender));
@@ -887,7 +946,8 @@
                 if (isCtl && oo.allModels) { facts.push(live ? 'all ' + live.length + ' models' : 'all its models'); }
                 else if (e.models.length && e.host.type !== 'fpp_remote') { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
                 else if (e.kind === 'item') { facts.push('no models'); }
-                if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
+                if (e.kind === 'item') { var mc0 = modelController(e); if (mc0) { facts.push(mc0.element && mc0.element.health.enabled ? 'watched via controller' : 'not watched'); } }
+                else if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
                 var by = takenOutBy(e);
                 c.appendChild(el('div', { class: 'small text-body-secondary mb-2' }, [el('span', { class: 'badge me-1 ' + k.cls, text: k.label }), k.tip]));
                 c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
@@ -901,16 +961,17 @@
                         isCtl && oo.allModels ? el('div', { class: 'form-text', text: live ? ('On this controller now: ' + (live.length ? live.join(', ') : 'none found')) :
                             'Looked up from FPP\u2019s channel outputs each time it goes out.' }) : null]),
                     el('div', { class: 'col-12 col-lg-6' }, [el('div', { class: 'small mb-1', text: 'When it\u2019s out' }),
-                        check(oo, 'switch', 'Switch to a B-Mode playlist that leaves it out'),
-                        isRemote ? el('div', { class: 'small text-body-secondary mb-1', text: 'Its lights go dark with it. To darken it while it\u2019s still running (snow on a projector lens, say), add an extra action below, such as a smart plug or a command.' })
-                            : canBlack ? check(oo, 'blackout', isCtl ? 'Black out models' : 'Black out its models')
-                            : el('div', { class: 'small text-body-secondary mb-1', text: 'To black out lights when it\u2019s out, link its FPP models.' }),
-                        isCtl ? check(oo, 'allModels', 'Include every model on this controller (from FPP, kept up to date)') : null,
-                        canBlack ? check(oo, 'blackoutNow', 'Black them out right away, without waiting for the song to end') : null])
+                        outModeChoice(e, canBlack, isRemote, rerender),
+                        isCtl && oo.blackout ? check(oo, 'allModels', 'Include every model on this controller (from FPP, kept up to date)') : null,
+                        canBlack && oo.blackout ? check(oo, 'blackoutNow', 'Black out right away, instead of at the end of the song') : null])
                 ]));
-                c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
-                var cl = checkLine(e);
-                if (cl) { c.appendChild(cl); }
+                var ml = modelLine(e);
+                if (ml) { c.appendChild(ml); }
+                else {
+                    c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
+                    var cl = checkLine(e);
+                    if (cl) { c.appendChild(cl); }
+                }
                 var more = el('details', { class: 'mt-2' }, [el('summary', { class: 'small', text: 'Extra actions (Command Presets)' }),
                     el('div', { class: 'row g-2 mt-1' }, [
                         field('When it goes out, also run', chips(oo.offPresets, markDirty), 'e.g. a relay, smart plug or port power'),
@@ -1238,8 +1299,10 @@
         box.textContent = '';
         var htype = {};
         HOST_TYPES.forEach(function (h) { htype[h[0]] = h[1]; });
-        var withHw = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none'; });
-        var noHw = cfg.elements.filter(function (e) { return !e.host || e.host.type === 'none'; });
+        var withHw = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none' && e.kind !== 'item'; });
+        var noHw = cfg.elements.filter(function (e) { return (!e.host || e.host.type === 'none') && e.kind !== 'item'; });
+        var unwatched = {};
+        cfg.elements.forEach(function (e) { var mc = modelController(e); if (mc && !mc.element) { (unwatched[mc.address] = unwatched[mc.address] || []).push(e.name); } });
         $('#fppBM_countOffline').text(cfg.elements.filter(hasCheck).length || '');
         if (!cfg.elements.length) {
             box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'Add elements under Setup first.' }));
@@ -1288,6 +1351,13 @@
             }
             row = build();
             box.appendChild(row);
+        });
+        Object.keys(unwatched).forEach(function (addr) {
+            var names = unwatched[addr];
+            box.appendChild(el('div', { class: 'border rounded mb-2 p-2 small', style: 'border-style:dashed !important' }, [
+                el('strong', { text: names.join(', ') }), (names.length > 1 ? ' are' : ' is') + ' on controller ' + controllerLabel(addr) + ', which isn\u2019t being watched. ',
+                el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 align-baseline', text: 'Watch that controller',
+                    on: { click: function () { watchController(addr, function (ne) { renderOffline(); editCheck(ne); }); } } })]));
         });
         noHw.forEach(function (e) {
             box.appendChild(el('div', { class: 'border border-dashed rounded mb-2 p-2 small text-body-secondary', style: 'border-style:dashed !important' }, [
@@ -1377,7 +1447,7 @@
                 if (dark.length) { notes.push('blacked out: ' + dark.map(function (i) { return names[i]; }).join(', ')); }
                 return el('tr', { class: v.masked.length ? 'table-warning' : '' }, [
                     el('td', { text: c[0] + ' out' }),
-                    el('td', {}, [el('span', { text: v.playlist + (v.playlist === sh.aMode ? ' (A-Mode)' : '') }),
+                    el('td', {}, [el('span', { text: v.playlist === sh.aMode ? (dark.length && !v.masked.length ? 'Keeps playing ' + v.playlist : v.playlist + ' (A-Mode)') : v.playlist }),
                         notes.length ? el('div', { class: 'small' + (v.masked.length ? '' : ' text-body-secondary'), text: notes.join('; ') }) : null])]);
             });
             if (shows.length > 1) { box.appendChild(el('div', { class: 'small fw-semibold mt-2', text: sh.aMode })); }
@@ -1515,10 +1585,10 @@
                 return item(c.description || c.address, c.address + ' \u00b7 ' + c.models.length + ' model(s)',
                     function (e) { return e.kind === 'controller' && e.host.address === c.address; }, function () { return makeController(c); });
             }) });
-        wizGroup(b, { title: 'Individual models', help: 'Props that sit out on their own (a mega tree, an inflatable), not every model.', empty: 'No models found.',
+        wizGroup(b, { title: 'Individual models', help: 'Props that sit out on their own (a mega tree, an inflatable). By default they\u2019re blacked out while the show keeps playing. A model can\u2019t be checked itself: tick its controller above if you want B-Mode to watch it.', empty: 'No models found.',
             collapsible: true, open: cfg.elements.some(function (e) { return e.kind === 'item'; }),
             items: disc.models.map(function (m) {
-                return item(m.name, m.controller ? 'on ' + controllerLabel(m.controller) : '',
+                return item(m.name, m.controller ? 'on ' + controllerLabel(m.controller) + ' \u00b7 watched through its controller' : '',
                     function (e) { return e.kind === 'item' && e.models.length === 1 && e.models[0] === m.name; }, function () { return makeModel(m); });
             }) });
         if (disc.remotes.length) {
@@ -1549,7 +1619,7 @@
                 [el('i', { class: 'fas fa-plus me-1' }), 'Add a B-Mode playlist']));
         }
         b.appendChild(wizCheck('I don\u2019t have B-Mode playlists yet: black out what\u2019s out instead', 'Keeps the normal playlist playing and blacks out those elements\u2019 models',
-            blackoutOnly, function (v) { cfg.elements.forEach(function (e) { e.onOut.switch = !v; if (v) { e.onOut.blackout = e.host.type !== 'fpp_remote'; } }); markDirty(true); renderWizard(); }));
+            blackoutOnly, function (v) { cfg.elements.forEach(function (e) { setOutMode(e, v ? (e.host.type === 'fpp_remote' ? 'switchOnly' : 'black') : defaultOutMode(e) === 'black' ? 'switch' : defaultOutMode(e)); }); markDirty(true); renderWizard(); }));
         var cov = el('div', { class: 'mt-3', id: 'fppBM_wizCov' });
         b.appendChild(el('div', { class: 'fw-semibold mt-3', text: 'What plays when' }));
         b.appendChild(cov);
@@ -1568,7 +1638,7 @@
             r.checked = probe.action === o[0];
             r.addEventListener('change', function () {
                 probe.action = o[0];
-                watched.forEach(function (e) { e.health.action = o[0]; e.health.actionChosen = true; });
+                cfg.elements.filter(hasCheck).forEach(function (e) { e.health.action = o[0]; e.health.actionChosen = true; });
                 markDirty(true);
                 help.textContent = ''; help.appendChild(actionHelp(probe, 'it'));
             });
@@ -1576,6 +1646,27 @@
         });
         if (probe.action) { help.appendChild(actionHelp(probe, 'it')); }
         b.appendChild(help);
+        var unw = {};
+        cfg.elements.forEach(function (e) { var mc = modelController(e); if (mc && !mc.element) { (unw[mc.address] = unw[mc.address] || []).push(e.name); } });
+        if (Object.keys(unw).length) {
+            b.appendChild(el('div', { class: 'fw-semibold mt-3', text: 'Watch the controllers your models are on?' }));
+            b.appendChild(el('div', { class: 'small text-body-secondary mb-1', text: 'A model is only watched through its controller. Ticking one means B-Mode reacts (as chosen above) when that controller goes offline.' }));
+            Object.keys(unw).forEach(function (addr) {
+                var f = function (e) { return e.kind === 'controller' && e.host.address === addr; };
+                b.appendChild(wizCheck(controllerLabel(addr), 'has ' + unw[addr].join(', '), cfg.elements.some(f), function (v) {
+                    var i = cfg.elements.findIndex(f);
+                    if (v && i < 0) {
+                        var known = disc && disc.controllers.filter(function (c) { return c.address === addr; })[0];
+                        var ne = makeController(known || { address: addr, description: '', models: [] });
+                        if (probe.action) { ne.health.action = probe.action; ne.health.actionChosen = true; }
+                        cfg.elements.push(ne);
+                    }
+                    if (!v && i >= 0) { cfg.elements.splice(i, 1); }
+                    markDirty(true);
+                }));
+            });
+        }
+        noHw = noHw.filter(function (e) { return e.kind !== 'item'; });
         if (noHw.length) { b.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Not checked (no hardware to reach): ' + noHw.map(function (e) { return e.name; }).join(', ') + '.' })); }
         b.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Each element can have its own setting later under Triggers \u2192 Offline checks.' }));
     }
@@ -1828,8 +1919,11 @@
         en.textContent = '';
         (r.config.elements || []).forEach(function (e) {
             var isOut = !!out[e.id];
+            // Out only through "black out only" (or set to black out): the show keeps playing.
+            var srcs = Object.keys(s.sources || {}).filter(function (k) { return (s.sources[k].elements || []).indexOf(e.id) >= 0; });
+            var dark = isOut && (srcs.length && srcs.every(function (k) { return s.sources[k].blackoutOnly; }) || !e.onOut.switch);
             en.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' }, [
-                el('span', { class: 'badge ' + (isOut ? 'text-bg-danger' : 'text-bg-success'), text: isOut ? 'OUT' : 'IN' }),
+                el('span', { class: 'badge ' + (isOut ? (dark ? 'text-bg-dark' : 'text-bg-danger') : 'text-bg-success'), text: isOut ? (dark ? 'DARK' : 'OUT') : 'IN' }),
                 el('span', { text: e.name + (isOut ? ' \u2014 ' + out[e.id].join(', ') : '') }),
                 el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: isOut ? 'Bring back' : 'Take out',
                     on: { click: function () { sendCommand(isOut ? 'B-Mode - Return to A-Mode' : 'B-Mode - Enter B-Mode', ['Default', 'Manual', e.name], (isOut ? 'Bringing back ' : 'Taking out ') + e.name); } } })]));
@@ -1869,13 +1963,17 @@
     var pickWas = null;
     function renderPick(v) {
         var ch = v.choices || [], box = document.getElementById('fppBM_pick'), sel = document.getElementById('fppBM_pickSel');
-        var many = ch.length > 1;
+        var cfgNow = last && last.config ? last.config : cfg;
+        var dark = cfgNow ? (cfgNow.elements || []).filter(function (e) { return e.host.type !== 'fpp_remote' && (e.kind === 'controller' || (e.models || []).length); }) : [];
+        var many = ch.length > 1 || dark.length > 0;
         box.classList.toggle('d-none', !many);
         $('#fppBM [data-cmd="B-Mode - Enter B-Mode"]').toggleClass('d-none', many);
         $('#fppBM_previewLabel').text(!many ? 'Enter B-Mode now would' : (v.mode && v.mode !== 'A-Mode' ? 'Right now' : 'Everything out would'));
         if (!many) { return; }
         if (sel.value) { pickWas = sel.value; }
         sel.textContent = '';
+        var grpB = ch.length ? el('optgroup', { label: 'Switch to a B-Mode playlist' }) : null;
+        if (grpB) { sel.appendChild(grpB); }
         ch.forEach(function (c) {
             var o = opt(c.playlist, c.playlist + (c.omits.length ? ' \u2014 leaves out ' + c.omits.join(', ') : ' (no elements ticked)') + (c.current ? ' \u2022 playing' : ''));
             o.disabled = !c.omits.length;
@@ -1883,8 +1981,17 @@
                 (c.result && c.result !== c.playlist ? 'Other things are out right now too, so B-Mode would play ' + c.result + ' instead.' :
                  c.result ? 'Plays ' + c.playlist + (c.masked && c.masked.length ? '; masked by presets: ' + c.masked.join(', ') : '') + '.' :
                  'Takes out ' + c.omits.join(', ') + '.');
-            sel.appendChild(o);
+            grpB.appendChild(o);
         });
+        if (dark.length) {
+            var grpD = el('optgroup', { label: 'Black out only (keep the show playing)' });
+            dark.forEach(function (e) {
+                var o = opt('bo:' + e.name, 'Black out ' + e.name);
+                o.dataset.note = 'Blacks out ' + e.name + '\u2019s pixels; the playlist keeps playing and pixels further down the string keep their data.';
+                grpD.appendChild(o);
+            });
+            sel.appendChild(grpD);
+        }
         sel.appendChild(opt('*', 'Everything out (all elements)'));
         sel.lastChild.dataset.note = 'Takes every element out and plays the playlist that covers the most.';
         var first = ch.filter(function (c) { return c.omits.length && !c.current; })[0];
@@ -1895,6 +2002,7 @@
     $(document).on('click', '#fppBM [data-pick]', function () {
         var v = document.getElementById('fppBM_pickSel').value, t = this.getAttribute('data-pick');
         if (v === '*') { sendCommand('B-Mode - Enter B-Mode', [t, 'Manual', 'All'], 'Entering B-Mode (everything out)'); }
+        else if (v.indexOf('bo:') === 0) { sendCommand('B-Mode - Enter B-Mode', [t, 'Manual', v.slice(3), '', 'Black out only'], 'Blacking out ' + v.slice(3)); }
         else { sendCommand('B-Mode - Enter B-Mode', [t, 'Manual', 'All', v], 'Entering ' + v); }
     });
 
@@ -2017,8 +2125,8 @@
         box.appendChild(el('div', { class: 'd-flex justify-content-between align-items-center mb-2' }, [
             el('strong', { text: 'Which element should B-Mode watch?' }),
             el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
-        var cands = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none' && !e.health.enabled; });
-        var none = cfg.elements.filter(function (e) { return !e.host || e.host.type === 'none'; });
+        var cands = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none' && e.kind !== 'item' && !e.health.enabled; });
+        var none = cfg.elements.filter(function (e) { return (!e.host || e.host.type === 'none') && e.kind !== 'item'; });
         var list = el('div', { class: 'list-group mb-2' });
         cands.forEach(function (e) {
             list.appendChild(el('button', { type: 'button', class: 'list-group-item list-group-item-action',

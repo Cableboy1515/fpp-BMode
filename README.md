@@ -7,14 +7,30 @@ on. This Falcon Player plugin does the same for your light show.
 - **Elements** are the parts of your show that may need to sit out. Add them
   from what FPP already knows:
   - **Controllers** from FPP's E1.31, DDP and Art-Net outputs
-  - **Items**: one or more FPP models. B-Mode works out which controller they
+  - **Models**: one or more FPP models. B-Mode works out which controller they
     sit on from channel ranges.
   - **Devices** found through MultiSync, such as WLED or remote FPP players
   - **Custom** elements for anything else, like a projector Pi or a smart-plug
     inflatable
 
-  Each element can black out its models, run extra Command Presets, and has a
-  built-in offline check (switched on and set up under Triggers). FPP output controllers use FPP's own ping warnings;
+  For each element you choose **what happens when it's out**:
+  - **Black it out (keep the show playing).** The playlist carries on and only
+    its models go dark. FPP's overlay keeps sending data along the string, so
+    pixels further down still light up: take down the mega tree and the arches
+    after it keep running. This is the default for models.
+  - **Switch to a B-Mode playlist** and black out anything it doesn't cover.
+    This is the default for controllers.
+  - **Switch playlists only.** This is the default for remote players and for
+    anything without models.
+
+  Blackouts start at the end of the current song by default, or right away if
+  you tick that option. Elements can also run extra Command Presets.
+
+  Hardware elements have a built-in offline check (switched on and set up under
+  Triggers). A model has no hardware of its own, so it's watched through its
+  controller. Watching that controller is your choice: the model's card and the
+  Triggers tab offer *Watch that controller*, and the guide asks, unticked by
+  default. FPP output controllers use FPP's own ping warnings;
   other hardware gets a ping, port, web or FPP/WLED check. When the check fails,
   B-Mode asks you by default before taking the element out. If a controller
   goes offline, every item on it is out too, and every model FPP maps to that
@@ -23,7 +39,8 @@ on. This Falcon Player plugin does the same for your light show.
 - **Triggers** take elements out: each element's offline check, plus wind
   gusts, rain or snow in the forecast during the show window, NWS alerts, or an
   FPP warning. Buttons and Home Assistant can take elements out too.
-- The page has four tabs: **Status** (with a setup checklist until you're done),
+- The page has four tabs: **Status** (with a setup checklist until you're done,
+  and a picker to enter any B-Mode or *Black out* one element and keep the show going),
   **Setup** (elements and shows, with a *What plays when* table worked out from
   them), **Triggers** (offline checks, weather and FPP warnings, each with its own Add
   and an on/off switch per trigger) and **Settings**.
@@ -103,7 +120,7 @@ cleared, it returns to A-Mode, always at a song boundary.
 
 | Command | Args |
 |---|---|
-| `B-Mode - Enter B-Mode` | timing (`Default` / `End of song` / `Now`), origin (`Manual` / `Auto`), elements (`All` or comma list), optional B-Mode playlist (takes out exactly what it leaves out; elements is then ignored) |
+| `B-Mode - Enter B-Mode` | timing (`Default` / `End of song` / `Now`), origin (`Manual` / `Auto`), elements (`All` or comma list), optional B-Mode playlist (takes out exactly what it leaves out; elements is then ignored), how (`Switch` or `Black out only`: keep the playlist and just black out those elements' models) |
 | `B-Mode - Return to A-Mode` | same |
 | `B-Mode - Toggle` | timing |
 | `B-Mode - Cancel` | none |
@@ -114,6 +131,7 @@ From Home Assistant, publish to `falcon/player/<hostname>/set/command`:
 ```json
 {"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "Mega Tree"]}
 {"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "All", "Christmas - No Tree"]}
+{"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Manual", "Mega Tree", "", "Black out only"]}
 ```
 
 ## How the end-of-song switch works
