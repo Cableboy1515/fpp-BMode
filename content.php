@@ -1424,33 +1424,74 @@
         b.appendChild(el('p', { text: 'This takes a few minutes: pick what might sit out, the playlists that replace them, and what should trigger a switch. Everything can be changed later on the tabs.' }));
         b.appendChild(wizCheck(el('strong', { text: 'Dry run while I set up' }), 'B-Mode notifies and logs what it would do, but changes nothing', !!cfg.dryRun, function (v) { cfg.dryRun = v; markDirty(true); }));
     }
+    // A boxed group in the guide: header with a count, an optional filter, and a
+    // fixed-height list that scrolls (with a hint when there's more below).
+    function wizGroup(b, o) {
+        var count = el('span', { class: 'badge rounded-pill text-bg-secondary ms-1' });
+        var head = [el('i', { class: 'fas fa-chevron-right fppBM-chev me-1', 'aria-hidden': 'true' }), el('span', { class: 'fw-semibold', text: o.title }), count];
+        var wrap, body = el('div', { class: 'px-2 pb-2' });
+        if (o.collapsible) {
+            wrap = el('details', { class: 'border rounded mb-3 fppBM-wgroup' }, [el('summary', { class: 'd-flex align-items-center p-2' }, head), body]);
+            wrap.open = !!o.open;
+        } else {
+            head.shift();
+            wrap = el('div', { class: 'border rounded mb-3 fppBM-wgroup' }, [el('div', { class: 'd-flex align-items-center p-2' }, head), body]);
+        }
+        if (o.help) { body.appendChild(el('div', { class: 'small text-body-secondary mb-2', text: o.help })); }
+        var filter = null;
+        if (o.items.length > 8) {
+            filter = el('input', { class: 'form-control form-control-sm mb-2', type: 'search', placeholder: 'Filter\u2026', 'aria-label': 'Filter ' + o.title });
+            body.appendChild(filter);
+        }
+        var list = el('div', { class: 'border rounded px-2 py-1 bg-body', style: o.items.length > 6 ? 'max-height:14rem;overflow-y:auto' : '' });
+        var hint = el('div', { class: 'small text-body-secondary text-center mt-1 d-none' }, [el('i', { class: 'fas fa-angle-double-down me-1' }), 'Scroll for more']);
+        body.appendChild(list);
+        body.appendChild(hint);
+        function draw() {
+            list.textContent = '';
+            var q = filter ? filter.value.toLowerCase() : '';
+            var shown = o.items.filter(function (it) { return !q || it.label.toLowerCase().indexOf(q) >= 0 || (it.sub || '').toLowerCase().indexOf(q) >= 0; });
+            shown.forEach(function (it) { list.appendChild(wizCheck(it.label, it.sub, it.checked(), function (v) { it.toggle(v); upd(); })); });
+            if (!shown.length) { list.appendChild(el('div', { class: 'small text-body-secondary py-1', text: o.items.length ? 'Nothing matches.' : o.empty })); }
+            upd();
+            setTimeout(moreHint, 0);
+        }
+        function upd() {
+            var n = o.items.filter(function (it) { return it.checked(); }).length;
+            count.textContent = n ? n + '/' + o.items.length : String(o.items.length);
+        }
+        function moreHint() { hint.classList.toggle('d-none', !(list.scrollHeight > list.clientHeight + 4 && list.scrollTop + list.clientHeight < list.scrollHeight - 4)); }
+        list.addEventListener('scroll', moreHint);
+        if (filter) { filter.addEventListener('input', draw); }
+        if (o.collapsible) { wrap.addEventListener('toggle', function () { setTimeout(moreHint, 0); }); }
+        draw();
+        b.appendChild(wrap);
+    }
     function wizElements(b) {
         b.appendChild(el('p', { text: 'Tick the parts of your show that might need to sit out. Each one is watched, so B-Mode notices when it goes offline.' }));
         if (!disc) { b.appendChild(el('p', { class: 'text-body-secondary', text: 'Asking FPP what it knows\u2026' })); setTimeout(function () { if (wizStep === 1) { renderWizard(); } }, 1200); return; }
-        b.appendChild(el('div', { class: 'fw-semibold mt-2', text: 'Controllers' }));
-        b.appendChild(el('div', { class: 'small text-body-secondary mb-1', text: 'A controller takes all of its models with it when it goes out.' }));
-        if (!disc.controllers.length) { b.appendChild(el('div', { class: 'small text-body-secondary', text: 'None found in FPP\u2019s outputs.' })); }
-        disc.controllers.forEach(function (c) {
-            var f = function (e) { return e.kind === 'controller' && e.host.address === c.address; };
-            b.appendChild(wizCheck(c.description || c.address, c.address + ' \u00b7 ' + c.models.length + ' model(s)', cfg.elements.some(f), wizToggle(f, function () { return makeController(c); })));
-        });
-        var mdl = el('details', { class: 'mt-2' }, [el('summary', { class: 'fw-semibold', text: 'Individual models (props that sit out on their own)' })]);
-        var mb = el('div', { class: 'mt-1', style: 'max-height:16rem;overflow:auto' });
-        disc.models.forEach(function (m) {
-            var f = function (e) { return e.kind === 'item' && e.models.length === 1 && e.models[0] === m.name; };
-            mb.appendChild(wizCheck(m.name, m.controller ? 'on ' + controllerLabel(m.controller) : '', cfg.elements.some(f), wizToggle(f, function () { return makeModel(m); })));
-        });
-        if (cfg.elements.some(function (e) { return e.kind === 'item'; })) { mdl.open = true; }
-        mdl.appendChild(mb);
-        b.appendChild(mdl);
-        if (disc.remotes.length) {
-            b.appendChild(el('div', { class: 'fw-semibold mt-3', text: 'Other FPPs and devices' }));
-            disc.remotes.forEach(function (r) {
-                var f = function (e) { return e.host.address === r.address; };
-                b.appendChild(wizCheck(r.hostname || r.address, (r.type || '') + (r.mode ? ' \u00b7 ' + r.mode : '') + ' \u00b7 ' + r.address, cfg.elements.some(f), wizToggle(f, function () { return makeRemote(r); })));
-            });
+        function item(label, sub, find, make) {
+            return { label: label, sub: sub, checked: function () { return cfg.elements.some(find); }, toggle: wizToggle(find, make) };
         }
-        b.appendChild(el('div', { class: 'small text-body-secondary mt-3', text: 'Something FPP doesn\u2019t know about (a projector checked by a web page, a smart plug)? Add it later under Setup \u2192 Elements \u2192 Add custom.' }));
+        wizGroup(b, { title: 'Controllers', help: 'From FPP\u2019s outputs. A controller takes all of its models with it when it goes out.', empty: 'None found in FPP\u2019s outputs.',
+            items: disc.controllers.map(function (c) {
+                return item(c.description || c.address, c.address + ' \u00b7 ' + c.models.length + ' model(s)',
+                    function (e) { return e.kind === 'controller' && e.host.address === c.address; }, function () { return makeController(c); });
+            }) });
+        wizGroup(b, { title: 'Individual models', help: 'Props that sit out on their own (a mega tree, an inflatable), not every model.', empty: 'No models found.',
+            collapsible: true, open: cfg.elements.some(function (e) { return e.kind === 'item'; }),
+            items: disc.models.map(function (m) {
+                return item(m.name, m.controller ? 'on ' + controllerLabel(m.controller) : '',
+                    function (e) { return e.kind === 'item' && e.models.length === 1 && e.models[0] === m.name; }, function () { return makeModel(m); });
+            }) });
+        if (disc.remotes.length) {
+            wizGroup(b, { title: 'Other FPPs and devices', help: 'Found by FPP\u2019s MultiSync.', empty: 'None found.',
+                items: disc.remotes.map(function (r) {
+                    return item(r.hostname || r.address, (r.type || '') + (r.mode ? ' \u00b7 ' + r.mode : '') + ' \u00b7 ' + r.address,
+                        function (e) { return e.host.address === r.address; }, function () { return makeRemote(r); });
+                }) });
+        }
+        b.appendChild(el('div', { class: 'small text-body-secondary', text: 'Something FPP doesn\u2019t know about (a projector checked by a web page, a smart plug)? Add it later under Setup \u2192 Elements \u2192 Add custom.' }));
     }
     function wizShows(b) {
         if (!cfg.shows.length) { cfg.shows.push({ aMode: '', bModes: [] }); }
