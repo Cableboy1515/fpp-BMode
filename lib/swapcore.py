@@ -343,15 +343,20 @@ def normalize_element(e, ids):
     ids.add(eid)
     hl = e.get("health") if isinstance(e.get("health"), dict) else {}
     oo = e.get("onOut") if isinstance(e.get("onOut"), dict) else {}
+    host = normalize_host(e.get("host"))
+    # A remote player drives its own lights: an overlay here can't reach them.
+    blackout = bool(oo.get("blackout", True)) and host["type"] != "fpp_remote"
     return {
         "id": eid,
         "name": str(e["name"]).strip()[:48],
         "kind": e.get("kind") if e.get("kind") in ELEMENT_KINDS else "custom",
         "models": _names(e.get("models"), 1000),
-        "host": normalize_host(e.get("host")),
+        "host": host,
         "health": {
             "enabled": bool(hl.get("enabled", True)),
+            # Until you choose (actionChosen false) it behaves as "ask".
             "action": hl.get("action") if hl.get("action") in ("notify", "ask", "auto") else "ask",
+            "actionChosen": bool(hl.get("actionChosen", True)),
             "askTimeoutMin": _int(hl.get("askTimeoutMin"), 1, 240, 15),
             "askAutoSwitch": bool(hl.get("askAutoSwitch", False)),
             "clearMinutes": _int(hl.get("clearMinutes"), 0, 240, 5),
@@ -359,7 +364,7 @@ def normalize_element(e, ids):
         },
         "onOut": {
             "switch": bool(oo.get("switch", True)),
-            "blackout": bool(oo.get("blackout", True)),
+            "blackout": blackout,
             "blackoutNow": bool(oo.get("blackoutNow", False)),
             # Controllers: also black out every model FPP maps to it, looked up live.
             "allModels": bool(oo.get("allModels", True)),
@@ -506,6 +511,7 @@ def normalize_rule(r, element_ids, used_ids):
         "params": params,
         "elements": [e for e in _names(r.get("elements"), 20) if e in element_ids],
         "action": r.get("action") if r.get("action") in ("notify", "ask", "auto") else "ask",
+        "actionChosen": bool(r.get("actionChosen", True)),
         "askTimeoutMin": _int(r.get("askTimeoutMin"), 1, 240, 15),
         "askAutoSwitch": bool(r.get("askAutoSwitch", False)),
         "clearMinutes": _int(r.get("clearMinutes"), 0, 240, 10),

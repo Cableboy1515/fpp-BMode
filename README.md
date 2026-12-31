@@ -66,7 +66,9 @@ cleared, it returns to A-Mode, always at a song boundary.
   - Each element's offline check (see above)
 - **Per trigger:**
   - Which elements it takes out
-  - *Ask me*, *Switch automatically, then notify*, or *Notify only*
+  - *Notify me and ask before taking it out*, *Take it out automatically, then
+    notify me*, or *Just notify me (leave it in)*. New checks and triggers start
+    on *Choose what to do…*; until you choose, they notify you and ask.
   - What happens with no answer: nothing by default, or switch anyway if you
     tick that option
   - Entry and exit thresholds, so a reading hovering around the limit doesn't

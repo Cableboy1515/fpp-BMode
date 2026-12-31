@@ -684,7 +684,7 @@
     function newElement(o) {
         return Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
             models: [], host: { type: 'none' },
-            health: { enabled: true, action: 'ask', askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
+            health: { enabled: true, action: 'ask', actionChosen: false, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
             onOut: { switch: true, blackout: true, blackoutNow: false, allModels: true, offPresets: [], onPresets: [] } }, o || {});
     }
     function elementHealth(id) {
@@ -755,27 +755,75 @@
     }
 
     // Offline check settings (edited on the Triggers tab).
+    // "What happens" choice, shared by offline checks and triggers.
+    var ACT_OPTS = [['ask', 'Notify me and ask before taking it out'], ['auto', 'Take it out automatically, then notify me'], ['notify', 'Just notify me (leave it in)']];
+    var ACT = { ask: 'Notify & ask', auto: 'Automatic', notify: 'Notify only' };
+    function notifyChannels() {
+        var ch = [];
+        if (cfg.notifyMqtt && last && last.mqttConfigured) { ch.push('Home Assistant'); }
+        if (cfg.notifyEmail && last && last.emailConfigured && (cfg.emailTo || last.emailDefaultTo)) { ch.push('email'); }
+        return ch;
+    }
+    function actionHelp(o, what) {
+        var ch = notifyChannels(), via = ch.join(' and ');
+        var t;
+        if (o.actionChosen === false) {
+            t = 'Until you choose, B-Mode notifies you and asks before taking ' + what + ' out.';
+        } else if (o.action === 'ask') {
+            t = (ch.length ? 'B-Mode sends a notification to ' + via + (ch.indexOf('Home Assistant') >= 0 ? ' (with Yes/No buttons)' : '') + ', and the question also appears on the Status tab.'
+                           : 'No notifications are set up, so the question only appears on the Status tab.') +
+                ' If nobody answers within ' + o.askTimeoutMin + ' minutes, ' + (o.askAutoSwitch ? what + ' is taken out anyway.' : 'nothing changes.');
+        } else if (o.action === 'auto') {
+            t = 'B-Mode takes ' + what + ' out straight away' + (ch.length ? ' and tells you by ' + via + '.' : '. No notifications are set up, so you\u2019ll only see it on the Status tab and in History.');
+        } else {
+            t = ch.length ? 'B-Mode tells you by ' + via + ' and leaves ' + what + ' in. You can take it out yourself from the Status tab.'
+                          : 'No notifications are set up, so this only shows on the Status tab and in History.';
+        }
+        return el('div', { class: 'col-12' }, [el('div', { class: 'form-text mt-0', text: t }),
+            !ch.length && o.actionChosen !== false ? el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'settings', text: 'Set up notifications' }) : null]);
+    }
+    function actionSelect(o, label, rerender) {
+        var chosen = o.actionChosen !== false;
+        var opts = (chosen ? [] : [['', 'Choose what to do\u2026']]).concat(ACT_OPTS);
+        var sel = el('select', { class: 'form-select form-select-sm' + (chosen ? '' : ' border-warning') });
+        opts.forEach(function (x) { sel.appendChild(opt(x[0], x[1], chosen ? o.action === x[0] : x[0] === '')); });
+        sel.addEventListener('change', function () {
+            if (!sel.value) { return; }
+            o.action = sel.value; o.actionChosen = true;
+            markDirty(true); rerender();
+        });
+        return field(label, sel);
+    }
+    function needsChoice() {
+        return cfg.elements.filter(function (e) { return hasCheck(e) && e.health.actionChosen === false; }).length +
+               cfg.rules.filter(function (r) { return r.enabled !== false && r.actionChosen === false; }).length;
+    }
+
+    // Offline check settings (edited on the Triggers tab).
     function healthEditor(e, rerender) {
         var hl = e.health, rows = [];
-        var act = select(hl, 'action', [['ask', 'Ask me'], ['auto', 'Take it out automatically, then notify'], ['notify', 'Notify only']]);
-        act.addEventListener('change', rerender);
-        rows.push(field('When it goes offline', act));
+        rows.push(actionSelect(hl, 'When it goes offline', rerender));
+        rows.push(actionHelp(hl, 'it'));
+        if (hl.actionChosen === false) { return rows; }
         if (hl.action === 'ask') {
-            rows.push(field('Wait for an answer (min)', input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 })));
-            rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [check(hl, 'askAutoSwitch', 'If there is no answer, take it out anyway')]));
+            var wt = input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 });
+            wt.addEventListener('change', rerender);
+            rows.push(field('Wait for an answer (min)', wt));
+            var aa = check(hl, 'askAutoSwitch', 'If there is no answer, take it out anyway');
+            aa.querySelector('input').addEventListener('change', rerender);
+            rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [aa]));
         }
-        rows.push(field('Must be back online for (min)', input(hl, 'clearMinutes', 'number', { min: 0, max: 240 })));
         if (hl.action !== 'notify') {
+            rows.push(field('Must be back online for (min)', input(hl, 'clearMinutes', 'number', { min: 0, max: 240 })));
             rows.push(field('When it\u2019s back', select(hl, 'onClear', [['auto', 'Bring it back automatically'], ['ask', 'Ask me first'], ['stay', 'Keep it out until I bring it back']])));
         }
         return rows;
     }
-    var ACT = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' };
     function checkLine(e) {
         if (!e.host || e.host.type === 'none') { return null; }
         var hv = elementHealth(e.id);
         var c = controllerOf(e);
-        var txt = e.health.enabled ? 'Offline check: on \u00b7 ' + (ACT[e.health.action] || e.health.action)
+        var txt = e.health.enabled ? 'Offline check: on \u00b7 ' + (e.health.actionChosen === false ? 'choose what happens' : (ACT[e.health.action] || e.health.action))
             : (c && c.health.enabled ? 'Offline check: uses ' + c.name + '\u2019s check' : 'Offline check: off');
         return el('div', { class: 'd-flex flex-wrap align-items-center gap-2 bg-body-tertiary rounded px-2 py-1 mt-2 small' }, [
             el('i', { class: 'fas fa-plug' }),
@@ -810,19 +858,26 @@
                 var facts = [];
                 if (hosted.length) { facts.push(hosted.length + ' item' + (hosted.length > 1 ? 's' : '')); }
                 if (isCtl && oo.allModels) { facts.push(live ? 'all ' + live.length + ' models' : 'all its models'); }
-                else if (e.models.length) { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
+                else if (e.models.length && e.host.type !== 'fpp_remote') { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
                 if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
                 var by = takenOutBy(e);
                 c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
+                var isRemote = e.host.type === 'fpp_remote';
+                if (isRemote) { oo.blackout = false; }
+                var canBlack = isCtl || (!isRemote && e.models.length > 0);
                 c.appendChild(el('div', { class: 'row g-2' }, [
-                    el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: isCtl ? 'Extra models (beyond the ones on this controller)' : 'Lights (FPP models)' }), modelPicker(e, rerender),
+                    isRemote ? el('div', { class: 'col-12 col-lg-6 small text-body-secondary' }, [el('div', { class: 'form-label small mb-0 text-body', text: 'Lights' }),
+                        'A remote player drives its own lights, so you don\u2019t need to link models here.'])
+                    : el('div', { class: 'col-12 col-lg-6' }, [el('label', { class: 'form-label small mb-0', text: isCtl ? 'Extra models (beyond the ones on this controller)' : 'Lights (FPP models)' }), modelPicker(e, rerender),
                         isCtl && oo.allModels ? el('div', { class: 'form-text', text: live ? ('On this controller now: ' + (live.length ? live.join(', ') : 'none found')) :
                             'Looked up from FPP\u2019s channel outputs each time it goes out.' }) : null]),
                     el('div', { class: 'col-12 col-lg-6' }, [el('div', { class: 'small mb-1', text: 'When it\u2019s out' }),
                         check(oo, 'switch', 'Switch to a B-Mode playlist that leaves it out'),
-                        isCtl ? check(oo, 'blackout', 'Black out models') : check(oo, 'blackout', 'Black out its models' + (e.models.length ? '' : ' (add models first)')),
+                        isRemote ? el('div', { class: 'small text-body-secondary mb-1', text: 'Its lights go dark with it. To darken it while it\u2019s still running (snow on a projector lens, say), add an extra action below, such as a smart plug or a command.' })
+                            : canBlack ? check(oo, 'blackout', isCtl ? 'Black out models' : 'Black out its models')
+                            : el('div', { class: 'small text-body-secondary mb-1', text: 'To black out lights when it\u2019s out, link its FPP models.' }),
                         isCtl ? check(oo, 'allModels', 'Include every model on this controller (from FPP, kept up to date)') : null,
-                        check(oo, 'blackoutNow', 'Black them out right away, without waiting for the song to end')])
+                        canBlack ? check(oo, 'blackoutNow', 'Black them out right away, without waiting for the song to end') : null])
                 ]));
                 c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
                 var cl = checkLine(e);
@@ -911,7 +966,8 @@
         filter.addEventListener('input', renderModels);
         renderModels();
         section('Other devices on the network', 'Found by FPP\u2019s MultiSync discovery.', disc.remotes.map(function (r) {
-            var type = /wled/i.test(r.type || '') ? 'wled' : (r.mode && /player|remote|bridge|master/i.test(r.mode) ? 'fpp_remote' : 'ping');
+            // A bridge gets its light data from this FPP (so blackouts reach it): check it with a ping.
+            var type = /wled/i.test(r.type || '') ? 'wled' : (r.mode && /bridge/i.test(r.mode) ? 'ping' : (r.mode && /player|remote|master/i.test(r.mode) ? 'fpp_remote' : 'ping'));
             var added = have(function (e) { return e.host.address === r.address; });
             return el('tr', {}, [el('td', { text: r.hostname || r.address }), el('td', { class: 'small text-body-secondary', text: (r.type || '') + ' \u00b7 ' + r.address }),
                 el('td', { class: 'text-end' }, [addBtn(added, function () {
@@ -1014,8 +1070,7 @@
             var typeSel = select(r, 'type', kinds.map(function (k) { return [k, RULE_TYPES[k]]; }));
             var rkey = itemKey('rule:', r);
             typeSel.addEventListener('change', function () { r.params = {}; openState[rkey] = true; renderRules(); });
-            var actionSel = select(r, 'action', [['ask', 'Ask me'], ['auto', 'Switch automatically, then notify'], ['notify', 'Notify only']]);
-            actionSel.addEventListener('change', function () { openState[rkey] = true; renderRules(); });
+            var reRule = function () { openState[rkey] = true; renderRules(); };
             var isWx = r.type !== 'warning_text';
             var test = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' },
                 [el('i', { class: 'fas ' + (isWx ? 'fa-cloud-sun-rain' : 'fa-search') }), isWx ? ' Check the forecast now' : ' Check FPP\u2019s warnings now']);
@@ -1039,17 +1094,22 @@
                 field('Trigger', typeSel)
             ].concat(ruleParams(r)).concat([
                 el('div', { class: 'col-12' }, [el('div', { class: 'small mb-1', text: 'Takes out' }), elementChecks(r.elements, 'None ticked = all elements')]),
-                field('When it happens', actionSel)
+                actionSelect(r, 'When it happens', reRule),
+                actionHelp(r, (r.elements || []).length === 1 ? 'that element' : 'those elements')
             ]);
-            if (r.action === 'ask') {
-                rows.push(field('Wait for an answer (min)', input(r, 'askTimeoutMin', 'number', { min: 1, max: 240 })));
-                rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [check(r, 'askAutoSwitch', 'If there is no answer, switch anyway')]));
+            if (r.actionChosen !== false && r.action === 'ask') {
+                var rwt = input(r, 'askTimeoutMin', 'number', { min: 1, max: 240 });
+                rwt.addEventListener('change', reRule);
+                rows.push(field('Wait for an answer (min)', rwt));
+                var raa = check(r, 'askAutoSwitch', 'If there is no answer, take them out anyway');
+                raa.querySelector('input').addEventListener('change', reRule);
+                rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [raa]));
             }
-            rows.push(field('Must stay clear for (min)', input(r, 'clearMinutes', 'number', { min: 0, max: 240 })));
-            if (r.action !== 'notify') {
+            if (r.actionChosen !== false && r.action !== 'notify') {
+                rows.push(field('Must stay clear for (min)', input(r, 'clearMinutes', 'number', { min: 0, max: 240 })));
                 rows.push(field('When it clears', select(r, 'onClear', [['auto', 'Return automatically'], ['ask', 'Ask me before returning'], ['stay', 'Stay in B-Mode until I return it']])));
             }
-            var actLabel = { ask: 'Ask me', auto: 'Automatic', notify: 'Notify only' }[r.action] || r.action;
+            var actLabel = r.actionChosen === false ? 'choose what to do' : (ACT[r.action] || r.action);
             var sw = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', 'aria-label': 'Use ' + (r.name || 'this trigger') });
             sw.checked = r.enabled !== false;
             sw.addEventListener('click', function (ev) { ev.stopPropagation(); });
@@ -1058,6 +1118,7 @@
             box.appendChild(collapsible(rkey, [
                 el('div', { class: 'form-check form-switch mb-0' }, [sw]),
                 rTitle,
+                r.actionChosen === false ? el('span', { class: 'badge text-bg-warning', text: 'Choose what happens' }) : null,
                 el('span', { class: 'small text-body-secondary', text: (RULE_TYPES[r.type] || r.type) + ' \u00b7 ' + actLabel + ' \u00b7 takes out ' +
                     ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
                 el('span', { class: 'small text-body-secondary text-break', 'data-rulestatus': r.id || '', text: r.id ? ruleStatus(r) : 'New' }),
@@ -1140,7 +1201,7 @@
                 });
                 var takes = [e.name];
                 if (e.kind === 'controller') { hostedItems(e).forEach(function (x) { takes.push(x.name); }); }
-                var sub = e.health.enabled ? (htype[e.host.type] || e.host.type) + ' \u00b7 ' + (ACT[e.health.action] || e.health.action)
+                var sub = e.health.enabled ? (htype[e.host.type] || e.host.type) + ' \u00b7 ' + (e.health.actionChosen === false ? 'choose what to do' : (ACT[e.health.action] || e.health.action))
                     : (ctl && ctl.health.enabled ? 'uses ' + ctl.name + '\u2019s check' : 'off');
                 var d = el('details', { class: 'border rounded mb-2 fppBM-item', 'data-key': key });
                 d.open = e.health.enabled && !!openState[key];
@@ -1148,6 +1209,7 @@
                     el('i', { class: 'fas fa-chevron-right fppBM-chev' }),
                     el('div', { class: 'form-check form-switch mb-0' }, [sw]),
                     el('strong', { text: e.name }),
+                    e.health.enabled && e.health.actionChosen === false ? el('span', { class: 'badge text-bg-warning', text: 'Choose what happens' }) : null,
                     el('span', { class: 'small text-body-secondary', text: sub }),
                     e.health.enabled ? el('span', { class: 'small ' + (hv && hv.indexOf('OFFLINE') === 0 ? 'text-danger' : 'text-body-secondary'), 'data-health': e.id, text: hv || 'not checked yet' }) : null]));
                 var body = el('div', { class: 'p-2' });
@@ -1360,9 +1422,12 @@
         var hasEl = (c.elements || []).length > 0;
         var hasShow = (c.shows || []).some(function (sh) { return sh.aMode && (sh.bModes || []).some(function (b) { return b.playlist && (b.omits || []).length; }); });
         var hasTrig = (c.rules || []).length > 0 || (c.elements || []).some(hasCheck);
+        var nChoose = (c.elements || []).filter(function (e) { return hasCheck(e) && e.health.actionChosen === false; }).length +
+                      (c.rules || []).filter(function (r) { return r.enabled !== false && r.actionChosen === false; }).length;
         box.textContent = '';
-        box.classList.toggle('d-none', hasEl && hasShow && hasTrig);
-        if (hasEl && hasShow && hasTrig) { return; }
+        var done = hasEl && hasShow && hasTrig && !nChoose;
+        box.classList.toggle('d-none', done);
+        if (done) { return; }
         function item(done, text, tab, sec) {
             return el('li', { class: 'd-flex align-items-center gap-2 mb-1' }, [
                 el('i', { class: done ? 'far fa-check-circle text-success' : 'far fa-circle text-body-secondary' }),
@@ -1374,7 +1439,8 @@
             el('ul', { class: 'list-unstyled mb-0' }, [
                 item(hasEl, 'Add the elements that might need to sit out', 'setup', 'elements'),
                 item(hasShow, 'Add a show with a B-Mode playlist that leaves something out', 'setup', 'shows'),
-                item(hasTrig, 'Add a trigger (an offline check, weather or an FPP warning)', 'triggers')])]));
+                item(hasTrig, 'Add a trigger (an offline check, weather or an FPP warning)', 'triggers'),
+                nChoose ? item(false, 'Choose what happens for ' + nChoose + (nChoose === 1 ? ' check or trigger' : ' checks and triggers') + ' (until then B-Mode notifies you and asks)', 'triggers') : null])]));
     }
 
     function renderStatus(r) {
@@ -1553,7 +1619,7 @@
         box.appendChild(row);
     }
     function addTrigger(c) {
-        var r = { name: c[4], enabled: true, type: c[0], params: {}, elements: [], action: 'ask',
+        var r = { name: c[4], enabled: true, type: c[0], params: {}, elements: [], action: 'ask', actionChosen: false,
                   askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' };
         cfg.rules.push(r);
         openState[itemKey('rule:', r)] = true;
@@ -1601,7 +1667,7 @@
         var b = document.getElementById('fppBM_nextBanner');
         b.textContent = '';
         b.appendChild(el('div', {}, [el('strong', { text: 'Added ' + addedNow.join(', ') + '.' }),
-            ' Next: add the B-Mode playlists that leave them out, then choose what takes them out. Their offline checks are on (Ask me); change that under Triggers.']));
+            ' Next: add the B-Mode playlists that leave them out, then choose what happens when they go offline (under Triggers). Until you do, B-Mode notifies you and asks before taking them out.']));
         b.appendChild(el('div', { class: 'd-flex flex-wrap gap-3 mt-1' }, [
             el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'setup', 'data-sub-go': 'shows' }, ['Go to Shows ', el('i', { class: 'fas fa-arrow-right' })]),
             el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'triggers' }, ['Triggers ', el('i', { class: 'fas fa-arrow-right' })]),
