@@ -20,6 +20,7 @@ function getEndpointsfppBMode()
         array('method' => 'GET',  'endpoint' => 'discover',   'callback' => 'fppBMode_discover'),
         array('method' => 'GET',  'endpoint' => 'elementNames', 'callback' => 'fppBMode_elementNames'),
         array('method' => 'GET',  'endpoint' => 'bModeNames', 'callback' => 'fppBMode_bModeNames'),
+        array('method' => 'GET',  'endpoint' => 'darkNames', 'callback' => 'fppBMode_darkNames'),
     );
 }
 
@@ -211,6 +212,20 @@ function fppBMode_bModeNames()
                     $names[] = $b['playlist'];
                 }
             }
+        }
+    }
+    return json($names);
+}
+
+// GET /api/plugin/fpp-BMode/darkNames  - models blacked out by hand, for the command editor
+function fppBMode_darkNames()
+{
+    $p = fppBMode_paths();
+    $st = fppBMode_readJson($p['data'] . '/state.json');
+    $names = array('All');
+    if ($st && isset($st['dark']) && is_array($st['dark'])) {
+        foreach (array_keys($st['dark']) as $m) {
+            $names[] = $m;
         }
     }
     return json($names);

@@ -61,6 +61,22 @@
     or the weather turns, so the show goes on. Here, <em>triggers</em> (an offline controller, a forecast, a button)
     take <em>elements</em> out of your show, and B-Mode plays the playlist that leaves them out, switching at the matching song.
   </p>
+  <!-- ===== Quick blackout ===== -->
+  <div class="card mb-3" id="fppBM_quick">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-moon"></i> Quick blackout</h2>
+      <span id="fppBM_darkCount" class="badge text-bg-dark fs-6 d-none"></span>
+    </div>
+    <div class="card-body">
+      <p class="small text-body-secondary mb-2">Prop acting up? Black out any model right away while the show keeps playing.
+        It stays dark until you restore it, even through playlist changes and fppd restarts.</p>
+      <input type="search" class="form-control" id="fppBM_qSearch" placeholder="Find a model&hellip;" aria-label="Find a model to black out" autocomplete="off">
+      <div id="fppBM_qResults" class="list-group mt-1"></div>
+      <div id="fppBM_qPick" class="border rounded p-2 mt-2 d-none"></div>
+      <div id="fppBM_dark" class="mt-3 d-none"></div>
+    </div>
+  </div>
+
   <!-- ===== Status ===== -->
   <div class="card mb-3">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -1870,6 +1886,92 @@
             .always(function () { setTimeout(function () { refresh(false, true); }, 1500); });
     }
 
+    // ---------- Quick blackout: any FPP model, by hand ----------
+    var qPicked = null;
+    function allModels() {
+        var seen = {}, res = [];
+        function add(n, ctl) { if (n && !seen[n]) { seen[n] = true; res.push({ name: n, controller: ctl || '' }); } }
+        ((disc && disc.models) || []).forEach(function (m) { add(m.name, m.controller); });
+        ((cfg && cfg.elements) || []).forEach(function (e) { (e.models || []).forEach(function (n) { add(n, e.host && e.host.address); }); });
+        return res.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    }
+    function darkMap() { return (last && last.state && last.state.dark) || {}; }
+    function renderQuick() {
+        var q = document.getElementById('fppBM_qSearch').value.trim().toLowerCase();
+        var box = document.getElementById('fppBM_qResults');
+        box.textContent = '';
+        if (!q) { return; }
+        var dk = darkMap();
+        var hits = allModels().filter(function (m) { return m.name.toLowerCase().indexOf(q) >= 0; });
+        if (!hits.length) {
+            box.appendChild(el('div', { class: 'small text-body-secondary px-1', text: disc ? 'No model matches \u201c' + q + '\u201d.' : 'Loading models from FPP\u2026' }));
+            if (!disc) { loadDiscovery(false).always(renderQuick); }
+            return;
+        }
+        hits.slice(0, 8).forEach(function (m) {
+            var isDark = !!dk[m.name];
+            box.appendChild(el('button', { type: 'button', class: 'list-group-item list-group-item-action', disabled: isDark ? 'disabled' : null,
+                on: { click: function () { qPicked = m.name; renderPick2(); } } },
+                [el('strong', { text: m.name }), el('span', { class: 'small text-body-secondary ms-2',
+                    text: isDark ? 'already dark' : (m.controller ? 'on ' + controllerLabel(m.controller) : '') })]));
+        });
+        if (hits.length > 8) { box.appendChild(el('div', { class: 'small text-body-secondary px-1 mt-1', text: (hits.length - 8) + ' more \u2014 keep typing to narrow it down.' })); }
+    }
+    function renderPick2() {
+        var box = document.getElementById('fppBM_qPick');
+        box.textContent = '';
+        box.classList.toggle('d-none', !qPicked);
+        if (!qPicked) { return; }
+        var name = qPicked;
+        function go(timing) {
+            sendCommand('B-Mode - Black out model', [name, timing, 'Manual'], timing === 'Now' ? 'Blacking out ' + name : name + ' goes dark at the end of this song');
+            qPicked = null; document.getElementById('fppBM_qSearch').value = ''; renderQuick(); renderPick2();
+        }
+        box.appendChild(el('div', { class: 'mb-2' }, ['Black out ', el('strong', { text: name }), '?']));
+        box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2' }, [
+            el('button', { type: 'button', class: 'btn btn-dark', on: { click: function () { go('Now'); } } }, [el('i', { class: 'fas fa-moon' }), ' Black out now']),
+            el('button', { type: 'button', class: 'btn btn-outline-secondary', on: { click: function () { go('End of song'); } } }, ['At end of song']),
+            el('button', { type: 'button', class: 'btn btn-link', on: { click: function () { qPicked = null; renderPick2(); } } }, ['Cancel'])]));
+    }
+    $(document).on('input', '#fppBM_qSearch', function () { qPicked = null; renderPick2(); renderQuick(); });
+    function renderDark(r) {
+        var s = r.state || {}, dk = s.dark || {}, box = document.getElementById('fppBM_dark');
+        var byEl = {};
+        (r.config.elements || []).forEach(function (e) { byEl[e.id] = e.name; });
+        var rows = [];
+        Object.keys(dk).sort().forEach(function (m) {
+            var d = dk[m];
+            rows.push(el('div', { class: 'd-flex align-items-center gap-2 py-1 border-top' }, [
+                el('span', { class: 'badge ' + (d.waiting ? 'text-bg-warning' : 'text-bg-dark'), text: d.waiting ? 'SOON' : 'DARK' }),
+                el('span', { class: 'me-auto', style: 'min-width:0' }, [el('strong', { text: m }), el('span', { class: 'small text-body-secondary ms-2',
+                    text: d.waiting ? 'goes dark when this song ends' : 'by hand' + (d.by && d.by !== 'Manual' ? ' (' + d.by + ')' : '') + (d.since ? ' \u00b7 since ' + hhmm(d.since) : '') })]),
+                el('button', { type: 'button', class: 'btn btn-sm btn-outline-success', text: d.waiting ? 'Cancel' : 'Restore',
+                    on: { click: function () { sendCommand('B-Mode - Restore model', [m, 'Manual'], 'Restoring ' + m); } } })]));
+        });
+        var hand = rows.length;
+        Object.keys(s.blacked || {}).forEach(function (eid) {
+            (s.blacked[eid] || []).forEach(function (m) {
+                if (dk[m]) { return; }
+                rows.push(el('div', { class: 'd-flex align-items-center gap-2 py-1 border-top' }, [
+                    el('span', { class: 'badge text-bg-secondary', text: 'B-MODE' }),
+                    el('span', { class: 'me-auto', style: 'min-width:0' }, [el('strong', { text: m }), el('span', { class: 'small text-body-secondary ms-2',
+                        text: 'out with ' + (byEl[eid] || 'an element') + ' \u2014 comes back with it' })])]));
+            });
+        });
+        box.textContent = '';
+        box.classList.toggle('d-none', !rows.length);
+        if (rows.length) {
+            box.appendChild(el('div', { class: 'd-flex align-items-center mb-1' }, [el('strong', { class: 'me-auto', text: 'Dark right now' }),
+                hand > 1 ? el('button', { type: 'button', class: 'btn btn-sm btn-success', text: 'Restore all by hand',
+                    on: { click: function () { sendCommand('B-Mode - Restore model', ['All', 'Manual'], 'Restoring everything blacked out by hand'); } } }) : null]));
+            rows.forEach(function (x) { box.appendChild(x); });
+        }
+        var cnt = document.getElementById('fppBM_darkCount');
+        cnt.classList.toggle('d-none', !hand);
+        cnt.textContent = hand + ' dark';
+        renderQuick();
+    }
+
     function renderChecklist(c) {
         var box = document.getElementById('fppBM_checklist');
         var hasEl = (c.elements || []).length > 0;
@@ -1907,7 +2009,7 @@
         if (r.config.dryRun) {
             db.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, [
                 el('i', { class: 'fas fa-flask' }),
-                el('span', { class: 'me-auto' }, [el('strong', { text: 'Dry run is on. ' }), 'B-Mode only notifies you and logs what it would do; nothing switches or blacks out.']),
+                el('span', { class: 'me-auto' }, [el('strong', { text: 'Dry run is on. ' }), 'Triggers only notify you and log what they would do; nothing switches or blacks out on its own. Buttons you press still work.']),
                 el('button', { type: 'button', class: 'btn btn-sm btn-light border text-dark', text: 'Turn off dry run', on: { click: function () {
                     setKey('dryRun', false); markDirty(true);
                 } } })]));
@@ -1924,6 +2026,7 @@
         else if (Object.keys(out).length) { badge.className = 'badge text-bg-primary fs-6'; badge.textContent = 'B-Mode'; }
         else { badge.className = 'badge text-bg-success fs-6'; badge.textContent = 'A-Mode'; }
         if (r.config.dryRun) { badge.textContent += ' \u00b7 dry run'; }
+        renderDark(r);
 
         var en = document.getElementById('fppBM_elementsNow');
         en.textContent = '';
@@ -1936,7 +2039,10 @@
                 el('span', { class: 'badge ' + (isOut ? (dark ? 'text-bg-dark' : 'text-bg-danger') : 'text-bg-success'), text: isOut ? (dark ? 'DARK' : 'OUT') : 'IN' }),
                 el('span', { text: e.name + (isOut ? ' \u2014 ' + out[e.id].join(', ') : '') }),
                 el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: isOut ? 'Bring back' : 'Take out',
-                    on: { click: function () { sendCommand(isOut ? 'B-Mode - Return to A-Mode' : 'B-Mode - Enter B-Mode', ['Default', 'Manual', e.name], (isOut ? 'Bringing back ' : 'Taking out ') + e.name); } } })]));
+                    on: { click: function () { sendCommand(isOut ? 'B-Mode - Return to A-Mode' : 'B-Mode - Enter B-Mode', ['Default', 'Manual', e.name], (isOut ? 'Bringing back ' : 'Taking out ') + e.name); } } }),
+                !isOut && e.host.type !== 'fpp_remote' && (e.kind === 'controller' || (e.models || []).length) ?
+                    el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: 'Black out',
+                        on: { click: function () { sendCommand('B-Mode - Enter B-Mode', ['Now', 'Manual', e.name, '', 'Black out only'], 'Blacking out ' + e.name); } } }) : null]));
         });
         if (!(r.config.elements || []).length) { en.textContent = 'No elements set up yet.'; }
         if (held) {

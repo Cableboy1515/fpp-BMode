@@ -39,6 +39,14 @@ on. This Falcon Player plugin does the same for your light show.
 - **Triggers** take elements out: each element's offline check, plus wind
   gusts, rain or snow in the forecast during the show window, NWS alerts, or an
   FPP warning. Buttons and Home Assistant can take elements out too.
+- **Quick blackout.** Black out any FPP model by hand, whether or not it's an
+  element: search for it at the top of the Status tab and tap *Black out now* (or
+  *At end of song*). The show keeps playing, and the model stays dark through
+  playlist changes and fppd restarts until you restore it. FPP's overlay state
+  lives in fppd's memory, so plain FPP would light it again after a restart. A
+  *Dark right now* list shows everything blacked out by hand or by B-Mode, with
+  *Restore* buttons. A model that is also out through an element stays dark until
+  both let go. Elements with models also get a *Black out* button on Status.
 - The page has four tabs: **Status** (with a setup checklist until you're done,
   and a picker to enter any B-Mode or *Black out* one element and keep the show going),
   **Setup** (elements and shows, with a *What plays when* table worked out from
@@ -121,6 +129,8 @@ cleared, it returns to A-Mode, always at a song boundary.
 | Command | Args |
 |---|---|
 | `B-Mode - Enter B-Mode` | timing (`Default` / `End of song` / `Now`), origin (`Manual` / `Auto`), elements (`All` or comma list), optional B-Mode playlist (takes out exactly what it leaves out; elements is then ignored), how (`Switch` or `Black out only`: keep the playlist and just black out those elements' models) |
+| `B-Mode - Black out model` | models (comma list of FPP model names), timing (`Now` / `End of song`), origin. Stays dark until restored |
+| `B-Mode - Restore model` | models (`All` or comma list), origin. Models B-Mode itself has out stay dark until their element comes back |
 | `B-Mode - Return to A-Mode` | same |
 | `B-Mode - Toggle` | timing |
 | `B-Mode - Cancel` | none |
@@ -132,6 +142,8 @@ From Home Assistant, publish to `falcon/player/<hostname>/set/command`:
 {"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "Mega Tree"]}
 {"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Auto", "All", "Christmas - No Tree"]}
 {"command": "B-Mode - Enter B-Mode", "args": ["End of song", "Manual", "Mega Tree", "", "Black out only"]}
+{"command": "B-Mode - Black out model", "args": ["MegaTree", "Now", "Auto"]}
+{"command": "B-Mode - Restore model", "args": ["All"]}
 ```
 
 ## How the end-of-song switch works

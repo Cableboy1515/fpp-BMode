@@ -339,6 +339,8 @@ def action_delta(cfg, applied, out, all_now=False, s=None, force=None):
         models = blacked.pop(eid, None)
         if models is None and oo["blackout"]:
             models = element_models(by[eid], layout)
+        if models and s is not None:
+            models = [m for m in models if m not in dark_models(s)]   # blacked out by hand: stays dark
         if models:
             if layout is not None and layout["names"] is not None:
                 models = [m for m in models if m in layout["names"]]
@@ -516,6 +518,109 @@ def finish(cfg, s, info):
 # --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
+def dark_models(s):
+    """Models blacked out by hand: {name: {since, by, waiting?, from?}}."""
+    return s.setdefault("dark", {})
+
+
+def element_blacked(s):
+    """Models an element blackout is holding dark right now."""
+    res = set()
+    for ms in (s.get("blacked") or {}).values():
+        res.update(ms or [])
+    return res
+
+
+def _split_models(arg):
+    return [m.strip() for m in str(arg or "").split(",") if m.strip()]
+
+
+def apply_dark(s, names, layout=None):
+    """Black out these hand-picked models now (only names FPP knows)."""
+    if layout is None:
+        layout = fpp_layout()
+    known = layout["names"]
+    ok = [m for m in names if known is None or m in known]
+    if ok:
+        run_actions([("Overlay Model Fill", [",".join(ok), "Enabled", "#000000"])])
+    for m in ok:
+        d = dark_models(s).get(m)
+        if d:
+            d.pop("waiting", None)
+            d.pop("from", None)
+    return ok
+
+
+def due_dark(s, info):
+    """Hand blackouts waiting for the end of the song whose song has ended."""
+    due = []
+    for m, d in dark_models(s).items():
+        if not d.get("waiting"):
+            continue
+        frm = d.get("from") or [None, None]
+        if not info["playing"] or [info["playlist"], info["index"]] != frm:
+            due.append(m)
+    return due
+
+
+def do_dark(action, models_arg="", timing="Now", origin="Manual"):
+    """Black out (or restore) any FPP model by hand, outside elements and
+    triggers. It stays dark until restored, through playlist changes and
+    fppd restarts."""
+    cfg, info = C.load_config(), C.status_info(C.get_status())
+    auto = str(origin).lower().startswith("auto")
+    who = "Home Assistant / automation" if auto else "Manual"
+    with C.Lock():
+        s = C.load_state()
+        dark = dark_models(s)
+        if action == "black":
+            names = _split_models(models_arg)
+            layout = fpp_layout()
+            known = layout["names"]
+            missing = [m for m in names if known is not None and m not in known]
+            names = [m for m in names if m not in missing]
+            if missing:
+                note(s, "Black out: FPP has no model named %s" % ", ".join(missing), "error", logging.WARNING)
+            if names:
+                wait = str(timing).lower() in ("end of song", "song") and info["playing"]
+                for m in names:
+                    prev = dark.get(m)
+                    dark[m] = {"since": prev["since"] if prev and not prev.get("waiting") else int(C.NOW()), "by": who}
+                    if wait and not (prev and not prev.get("waiting")):
+                        dark[m].update(waiting=True, **{"from": [info["playlist"], info["index"]]})
+                now = [m for m in names if not dark[m].get("waiting")]
+                if now:
+                    apply_dark(s, now, layout)
+                msg = "Blacked out %s by hand%s" % (", ".join(names), "" if now else " at the end of this song")
+                C.history("manual", msg + " (%s)" % who.lower())
+                note(s, msg + ".", "mode")
+                notify.send(cfg, "B-Mode", msg + ". It stays dark until you restore it.")
+        elif action == "restore":
+            arg = str(models_arg or "").strip()
+            names = list(dark) if arg.lower() in ("", "all", "*") else [m for m in _split_models(arg) if m in dark]
+            if not names:
+                note(s, "Restore: nothing blacked out by hand%s" % ("" if arg.lower() in ("", "all", "*") else " matches " + arg))
+            else:
+                held = element_blacked(s)
+                release = [m for m in names if m not in held and not dark[m].get("waiting")]
+                for m in names:
+                    dark.pop(m, None)
+                if release:
+                    layout = fpp_layout()
+                    if layout["names"] is not None:
+                        release = [m for m in release if m in layout["names"]]
+                    if release:
+                        run_actions([("Overlay Model State", [",".join(release), "Disabled"])])
+                kept = [m for m in names if m in held]
+                msg = "Restored %s" % ", ".join(names)
+                if kept:
+                    msg += " (%s still out through B-Mode)" % ", ".join(kept)
+                C.history("manual", msg + " (%s)" % who.lower())
+                note(s, msg + ".", "mode")
+                notify.send(cfg, "B-Mode", msg + ".")
+        finish(cfg, s, info)
+
+
 def do_request(action, timing, origin, elements_arg="", playlist_arg="", how_arg=""):
     cfg, info = C.load_config(), C.status_info(C.get_status())
     timing = {"end of song": "song", "song": "song", "now": "now"}.get(str(timing).lower(), cfg["defaultTiming"])
@@ -768,6 +873,10 @@ def do_event():
             show, cur = core.find_show(cfg["shows"], name)
             if show and core.choose_variant(show, out_cover(cfg, s)[1])["playlist"] != cur["playlist"]:
                 reconcile(cfg, s, info, fresh_ok=True)  # e.g. the scheduler started the A-Mode playlist
+        due = due_dark(s, info)
+        if due:
+            apply_dark(s, due)
+            note(s, "Blacked out %s (end of song)." % ", ".join(due), "mode")
         if not info["playing"] and s.get("seen") and not cfg["carryOver"]:
             for k in ("manual", "external"):
                 s["sources"].pop(k, None)
@@ -795,9 +904,13 @@ def do_startup():
             note(s, "fppd restarted; the pending mode change was dropped")
         req, _ = core.expand_out(cfg, required(s))
         if req:                             # overlays reset on restart: re-apply
-            run_actions(action_delta(cfg, set(), req, all_now=True, s=s)[1])
+            run_actions(action_delta(cfg, set(), req, all_now=True, s=s, force=blackout_only(s))[1])
             note(s, "fppd restarted in %s; re-applied element presets" % mode_label(cfg, req))
         s["applied"] = sorted(req)
+        if dark_models(s):                  # hand blackouts survive restarts
+            ok = apply_dark(s, list(dark_models(s)))
+            if ok:
+                note(s, "fppd restarted; blacked out %s again (blacked out by hand)" % ", ".join(ok))
         if s.get("schedEnd"):
             if s["schedEnd"]["time"] > C.NOW():
                 C.spawn("endwatch")
@@ -954,6 +1067,12 @@ def discover():
 
 def do_cleanup():
     stop_monitor()
+    try:                                    # don't leave hand blackouts behind
+        dark = list((C.load_state().get("dark") or {}))
+        if dark:
+            run_actions([("Overlay Model State", [",".join(dark), "Disabled"])])
+    except (OSError, ValueError) + NETERR:
+        pass
     try:
         C.http("DELETE", "/api/playlist/%s" % C.HANDOFF)
     except NETERR:
@@ -971,6 +1090,8 @@ def main(argv):
     try:
         if a == "request":
             do_request(arg(2, "toggle"), arg(3, "Default"), arg(4, "Manual"), arg(5, "All"), arg(6, ""), arg(7, ""))
+        elif a == "dark":
+            do_dark(arg(2, "black"), arg(3, ""), arg(4, "Now"), arg(5, "Manual"))
         elif a == "cancel":
             do_cancel()
         elif a == "answer":

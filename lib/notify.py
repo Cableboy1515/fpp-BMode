@@ -20,7 +20,7 @@ SENSORS = [
      {"value_template": "{{ value_json.out_text }}",
       "json_attributes_topic": True, "json_attributes_template":
       "{{ {'reasons': value_json.reasons, 'playlist': value_json.playlist, 'pending': value_json.pending,"
-      " 'question': value_json.question} | tojson }}"}),
+      " 'question': value_json.question, 'blacked_out': value_json.dark} | tojson }}"}),
     ("status", "sensor", "B-Mode last event", "mdi:message-text-outline",
      {"value_template": "{{ value_json.message[:250] }}"}),
 ]
@@ -120,6 +120,7 @@ def state_payload(cfg, s, info):
         "playlist": info["playlist"],
         "pending": {"target": p.get("target"), "at": p.get("label")} if p else None,
         "question": q,
+        "dark": sorted(s.get("dark") or {}),
         "message": s.get("message") or "",
     }
 
@@ -129,9 +130,9 @@ def publish_state(cfg, s, info):
         return
     try:
         base, host = C.base_topic()
-        if s.get("discovery") != base:
+        if s.get("discovery") != base + "#2":       # bump when SENSORS change
             publish_discovery(cfg, base, host)
-            s["discovery"] = base
+            s["discovery"] = base + "#2"
             C.save_state(s)
         _publish(base + "/plugin/%s/state" % C.REPO, json.dumps(state_payload(cfg, s, info)), True)
     except NETERR as e:

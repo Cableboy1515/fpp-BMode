@@ -100,6 +100,73 @@
 		]
 	},
 	{
+		"name": "B-Mode - Black out model",
+		"script": "blackout.sh",
+		"description": "Black out any FPP model by hand while the show keeps playing. It stays dark (through playlist changes and fppd restarts) until you restore it.",
+		"args": [
+			{
+				"name": "models",
+				"type": "string",
+				"description": "Models",
+				"optional": false,
+				"default": "",
+				"help": "One or more FPP model names, comma-separated.",
+				"contentListUrl": "api/models?simple=true"
+			},
+			{
+				"name": "timing",
+				"type": "string",
+				"description": "When",
+				"optional": true,
+				"contents": [
+					"Now",
+					"End of song"
+				],
+				"default": "Now"
+			},
+			{
+				"name": "origin",
+				"type": "string",
+				"description": "Trigger type",
+				"optional": true,
+				"contents": [
+					"Manual",
+					"Auto"
+				],
+				"default": "Manual",
+				"help": "Use Auto when Home Assistant or another automation sends this."
+			}
+		]
+	},
+	{
+		"name": "B-Mode - Restore model",
+		"script": "restore.sh",
+		"description": "Bring back models you blacked out by hand. Models B-Mode itself has out stay dark until their element comes back.",
+		"args": [
+			{
+				"name": "models",
+				"type": "string",
+				"description": "Models",
+				"optional": true,
+				"default": "All",
+				"help": "All, or one or more model names, comma-separated.",
+				"contentListUrl": "api/plugin/fpp-BMode/darkNames"
+			},
+			{
+				"name": "origin",
+				"type": "string",
+				"description": "Trigger type",
+				"optional": true,
+				"contents": [
+					"Manual",
+					"Auto"
+				],
+				"default": "Manual",
+				"help": "Use Auto when Home Assistant or another automation sends this."
+			}
+		]
+	},
+	{
 		"name": "B-Mode - Toggle",
 		"script": "toggle.sh",
 		"description": "Enter B-Mode (all elements out), or return to A-Mode if any element is out. Handy for a single GPIO button.",

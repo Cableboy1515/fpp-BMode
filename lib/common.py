@@ -91,6 +91,7 @@ EMPTY_STATE = {
     "questions": {},        # id -> question
     "rules": {},            # rule id -> runtime state
     "schedEnd": None,
+    "dark": {},             # model -> {since, by, waiting?, from?}: blacked out by hand
     "fade": None,
     "message": "",
     "messageTime": None,
