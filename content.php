@@ -32,6 +32,13 @@
   #fppBM #fppBM_subtabs { margin-left: 0; margin-right: 0; gap: .5rem; flex-wrap: nowrap; }
   #fppBM > [data-pane] > .row { margin-left: 0; margin-right: 0; }
   #fppBM #fppBM_subtabs li { margin: 0; }
+  /* FPP styles every <button> as a grey box; keep list items looking like a list. */
+  #fppBM button.list-group-item { display: block; width: 100%; text-align: left; margin: 0; padding: .5rem .75rem; box-shadow: none; text-shadow: none;
+    background: var(--bs-list-group-bg, var(--bs-body-bg)); color: var(--bs-list-group-color, var(--bs-body-color)); border: var(--bs-list-group-border-width, 1px) solid var(--bs-list-group-border-color, var(--bs-border-color)); border-radius: 0; font-weight: normal; }
+  #fppBM button.list-group-item + button.list-group-item { border-top-width: 0; }
+  #fppBM button.list-group-item:first-child { border-top-left-radius: var(--bs-border-radius); border-top-right-radius: var(--bs-border-radius); }
+  #fppBM button.list-group-item:last-child { border-bottom-left-radius: var(--bs-border-radius); border-bottom-right-radius: var(--bs-border-radius); }
+  #fppBM button.list-group-item:hover, #fppBM button.list-group-item:focus { background: var(--bs-tertiary-bg); }
   /* Sub-tabs use the page's button blue rather than FPP's red pills. */
   #fppBM #fppBM_subtabs { --bs-nav-pills-link-active-bg: var(--bs-primary, #0d6efd); --bs-nav-pills-link-active-color: #fff; }
   #fppBM #fppBM_subtabs .nav-link.active, #fppBM #fppBM_subtabs .nav-link.active:hover { color: #fff; background-color: var(--bs-primary, #0d6efd); }
@@ -2130,18 +2137,56 @@
             el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', on: { click: function () { box.classList.add('d-none'); } } })]));
         var cands = cfg.elements.filter(function (e) { return e.host && e.host.type !== 'none' && e.kind !== 'item' && !e.health.enabled; });
         var none = cfg.elements.filter(function (e) { return (!e.host || e.host.type === 'none') && e.kind !== 'item'; });
-        var list = el('div', { class: 'list-group mb-2' });
-        cands.forEach(function (e) {
-            list.appendChild(el('button', { type: 'button', class: 'list-group-item list-group-item-action',
-                on: { click: function () {
-                    e.health.enabled = true;
-                    openState['off:' + e.id] = true;
-                    box.classList.add('d-none');
-                    markDirty(); renderOffline(); editCheck(e);
-                } } }, [el('strong', { text: e.name }), el('span', { class: 'small text-body-secondary ms-2', text: e.host.address || e.host.url || '' })]));
+        // Hardware FPP knows about that isn't an element yet. Controllers your models are on come first.
+        var isEl = function (addr) { return cfg.elements.some(function (e) { return e.kind !== 'item' && e.host && e.host.address === addr; }); };
+        var fresh = [], seen = {};
+        function addFresh(addr, label, sub, make, why) {
+            if (!addr || seen[addr] || isEl(addr)) { return; }
+            seen[addr] = true; fresh.push({ label: label, sub: sub, make: make, why: why });
+        }
+        cfg.elements.forEach(function (e) {
+            var mc = modelController(e);
+            if (mc && !mc.element) {
+                var c = disc && disc.controllers.filter(function (x) { return x.address === mc.address; })[0] || { address: mc.address, description: '', models: [] };
+                var on = cfg.elements.filter(function (m) { var k = modelController(m); return k && k.address === mc.address; }).map(function (m) { return m.name; });
+                addFresh(c.address, c.description || c.address, c.address + ' \u00b7 has ' + on.join(', '), function () { return makeController(c); }, true);
+            }
         });
-        if (cands.length) { box.appendChild(list); }
-        else { box.appendChild(el('p', { class: 'small mb-2', text: cfg.elements.length ? 'Every element with hardware is already being watched.' : 'Add elements under Setup first.' })); }
+        if (disc) {
+            disc.controllers.forEach(function (c) { addFresh(c.address, c.description || c.address, c.address + ' \u00b7 controller', function () { return makeController(c); }); });
+            disc.remotes.forEach(function (r) { addFresh(r.address, r.hostname || r.address, (r.type || 'device') + ' \u00b7 ' + r.address, function () { return makeRemote(r); }); });
+        }
+        function pick(e) {
+            e.health.enabled = true;
+            openState['off:' + e.id] = true;
+            box.classList.add('d-none');
+            markDirty(true); renderAll(); editCheck(e);
+        }
+        if (cands.length) {
+            var list = el('div', { class: 'list-group mb-2' });
+            cands.forEach(function (e) {
+                list.appendChild(el('button', { type: 'button', class: 'list-group-item list-group-item-action', on: { click: function () { pick(e); } } },
+                    [el('strong', { text: e.name }), el('span', { class: 'small text-body-secondary ms-2', text: e.host.address || e.host.url || '' })]));
+            });
+            box.appendChild(el('div', { class: 'small fw-semibold mb-1', text: 'Your elements' }));
+            box.appendChild(list);
+        }
+        if (fresh.length) {
+            var fl = el('div', { class: 'list-group mb-1', style: fresh.length > 6 ? 'max-height:16rem;overflow:auto' : null });
+            fresh.forEach(function (f) {
+                fl.appendChild(el('button', { type: 'button', class: 'list-group-item list-group-item-action', on: { click: function () {
+                    var ne = f.make(); cfg.elements.push(ne); pick(ne);
+                } } }, [el('strong', { text: f.label }),
+                    el('div', { class: 'small text-body-secondary', text: f.sub })]));
+            });
+            box.appendChild(el('div', { class: 'small fw-semibold mb-1', text: 'From FPP (not added yet)' }));
+            box.appendChild(fl);
+            box.appendChild(el('div', { class: 'small text-body-secondary mb-2', text: 'Picking one also adds it as an element under Setup, so you can choose what happens when it\u2019s out.' }));
+        }
+        if (!cands.length && !fresh.length) {
+            box.appendChild(el('p', { class: 'small mb-2', text: !disc ? 'Looking for hardware in FPP\u2026' : 'Everything B-Mode can check is already being watched.' }));
+            if (!disc) { loadDiscovery(false).always(function () { if (!box.classList.contains('d-none')) { chooseOffline(); } }); }
+        }
         if (none.length) {
             box.appendChild(el('div', { class: 'small text-body-secondary' }, [
                 'Can\u2019t be checked yet (no hardware set): ' + none.map(function (e) { return e.name; }).join(', ') + '. ',
