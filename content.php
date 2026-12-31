@@ -28,6 +28,8 @@
   #fppBM summary .form-switch { padding-left: 0; min-height: 0; display: flex; align-items: center; }
   #fppBM summary .form-switch .form-check-input { float: none; margin: 0; }
   /* FPP turns hovered active tabs' text white (meant for its red pills). */
+  #fppBM #fppBM_subtabs { margin-left: 0; margin-right: 0; gap: .5rem; flex-wrap: nowrap; }
+  #fppBM #fppBM_subtabs li { margin: 0; }
   #fppBM .nav-tabs .nav-link.active, #fppBM .nav-tabs .nav-link.active:hover { color: var(--bs-emphasis-color); background-color: var(--bs-body-bg); }
 </style>
 <div id="fppBM" class="container-fluid px-0">
@@ -97,7 +99,11 @@
 
   </div>
   <div role="tabpanel" data-pane="setup" class="d-none">
-  <p class="small text-body-secondary">Set up <strong>what can go out</strong> (elements) and <strong>what plays instead</strong> (shows).</p>
+  <ul class="nav nav-pills nav-fill mb-2" role="tablist" id="fppBM_subtabs">
+    <li class="nav-item" role="presentation"><button type="button" class="nav-link py-1" role="tab" data-subtab="elements">Elements <span class="badge rounded-pill text-bg-secondary ms-1" id="fppBM_subCountElements"></span></button></li>
+    <li class="nav-item" role="presentation"><button type="button" class="nav-link py-1" role="tab" data-subtab="shows">Shows <span class="badge rounded-pill text-bg-secondary ms-1" id="fppBM_subCountShows"></span></button></li>
+  </ul>
+  <div data-sub="elements">
   <!-- ===== Elements ===== -->
   <details class="card mb-3" data-sec="elements" open>
     <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -117,10 +123,12 @@
       <div id="fppBM_nextBanner" class="alert alert-info d-none" role="status"></div>
       <div id="fppBM_discover" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_elements"></div>
-      <div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link" data-goto="setup" data-sec-go="shows">Next: Shows <i class="fas fa-arrow-right"></i></button></div>
+      <div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link" data-goto="setup" data-sub-go="shows">Next: Shows <i class="fas fa-arrow-right"></i></button></div>
     </div>
   </details>
 
+  </div>
+  <div data-sub="shows" class="d-none">
   <!-- ===== Shows ===== -->
   <details class="card mb-3" data-sec="shows" open>
     <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -142,6 +150,7 @@
       <div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link" data-goto="triggers">Next: Triggers <i class="fas fa-arrow-right"></i></button></div>
     </div>
   </details>
+  </div>
 
   </div>
   <div role="tabpanel" data-pane="triggers" class="d-none">
@@ -398,6 +407,7 @@
         var ev = window.event, t = ev && ev.target;
         if (ev && ev.type === 'change' && t && (t.tagName === 'SELECT' || /^(checkbox|radio|number)$/.test(t.type || ''))) { fast = true; }
         editedTabs[currentTab()] = true;
+        if (currentTab() === 'setup') { editedTabs['sub:' + currentSub()] = true; }
         if (cfg) { renderCoverage(); }
         scheduleSave(fast === true ? 200 : 1500);
     }
@@ -500,6 +510,12 @@
         document.querySelectorAll('#fppBM_tabs .nav-link').forEach(function (b) {
             var dot = b.querySelector('.fppBM-dot');
             var want = !!(held && editedTabs[b.getAttribute('data-tab')]);
+            if (want && !dot) { b.appendChild(el('span', { class: 'fppBM-dot badge rounded-pill text-bg-warning ms-1', text: '\u2022', title: 'Changes waiting' })); }
+            if (!want && dot) { dot.remove(); }
+        });
+        document.querySelectorAll('#fppBM_subtabs .nav-link').forEach(function (b) {
+            var dot = b.querySelector('.fppBM-dot');
+            var want = !!(held && editedTabs['sub:' + b.getAttribute('data-subtab')]);
             if (want && !dot) { b.appendChild(el('span', { class: 'fppBM-dot badge rounded-pill text-bg-warning ms-1', text: '\u2022', title: 'Changes waiting' })); }
             if (!want && dot) { dot.remove(); }
         });
@@ -754,17 +770,18 @@
         var box = document.getElementById('fppBM_elements');
         box.textContent = '';
         var KIND = { controller: ['Controller', 'text-bg-info'], item: ['Item', 'text-bg-secondary'], custom: ['Custom', 'text-bg-light border'] };
+        // Items sit inside their controller's card; folding the controller folds them.
+        var cardOf = {};
         cfg.elements.forEach(function (e, idx) {
             var card = null;
+            cardOf[e.id || ('#' + idx)] = function () { return card; };
             function rerender() { var fresh = build(true); card.replaceWith(fresh); card = fresh; }
             function build(keepOpen) {
                 var c = el('div', {});
                 var k = KIND[e.kind] || KIND.custom;
                 var key = itemKey('el:', e);
                 var hs = elementHealth(e.id);
-                var hosted = e.kind === 'controller' ? cfg.elements.filter(function (x) {
-                    return x.id !== e.id && x.kind !== 'controller' && x.host.type === e.host.type && x.host.type !== 'none' &&
-                        (x.host.address || x.host.url) === (e.host.address || e.host.url); }) : [];
+                var hosted = e.kind === 'controller' ? cfg.elements.filter(function (x) { return controllerOf(x) === e; }) : [];
                 var oo = e.onOut;
                 if (oo.allModels === undefined) { oo.allModels = true; }
                 var nameText = el('strong', { text: e.name || 'New element' });
@@ -773,6 +790,7 @@
                 var isCtl = e.kind === 'controller' && e.host.type === 'fpp_output';
                 var live = isCtl && disc ? (disc.controllers.filter(function (x) { return x.address === e.host.address; })[0] || { models: [] }).models : null;
                 var facts = [];
+                if (hosted.length) { facts.push(hosted.length + ' item' + (hosted.length > 1 ? 's' : '')); }
                 if (isCtl && oo.allModels) { facts.push(live ? 'all ' + live.length + ' models' : 'all its models'); }
                 else if (e.models.length) { facts.push(e.models.length + ' model' + (e.models.length > 1 ? 's' : '')); }
                 if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
@@ -791,10 +809,6 @@
                 c.appendChild(el('div', { class: 'row g-2 mt-1' }, hostEditor(e, rerender)));
                 var cl = checkLine(e);
                 if (cl) { c.appendChild(cl); }
-                if (hosted.length) {
-                    c.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'Items on this controller (out with it): ' +
-                        hosted.map(function (x) { return x.name; }).join(', ') }));
-                }
                 var more = el('details', { class: 'mt-2' }, [el('summary', { class: 'small', text: 'Extra actions (Command Presets)' }),
                     el('div', { class: 'row g-2 mt-1' }, [
                         field('When it goes out, also run', chips(oo.offPresets, markDirty), 'e.g. a relay, smart plug or port power'),
@@ -809,13 +823,30 @@
                     by.length ? el('span', { class: 'small text-body-secondary w-100', style: 'padding-left:1.5rem', text: 'Taken out by: ' + by.join(', ') }) : null
                 ], [c], !e._saved);
                 if (keepOpen) { d.open = true; }
+                if (hosted.length) {
+                    var grp = el('div', { class: 'mt-3 ms-1 ps-2 border-start border-2', 'data-group': e.id }, [
+                        el('div', { class: 'small text-body-secondary mb-1', text: 'On this controller (they go out with it):' })]);
+                    hosted.forEach(function (x) { var get = cardOf[x.id]; var cc = get && get(); if (cc) { grp.appendChild(cc); } });
+                    d.lastChild.appendChild(grp);
+                }
                 return d;
             }
             card = build(false);
+        });
+        cfg.elements.forEach(function (e, idx) {
+            var card = cardOf[e.id || ('#' + idx)]();
+            var parent = controllerOf(e);
+            if (parent && parent.id) {
+                var grp = box.querySelector('[data-group="' + parent.id + '"]');
+                var pcard = cardOf[parent.id] && cardOf[parent.id]();
+                if (!grp && pcard) { grp = pcard.querySelector('[data-group="' + parent.id + '"]'); }
+                if (grp) { grp.appendChild(card); return; }
+            }
             box.appendChild(card);
         });
         if (!cfg.elements.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No elements yet. Start with \u201cAdd from FPP\u201d.' })); }
         $('#fppBM_countElements').text(cfg.elements.length || '');
+        $('#fppBM_subCountElements').text(cfg.elements.length || '0');
     }
 
     function renderDiscover() {
@@ -910,6 +941,7 @@
         });
         if (!cfg.shows.length) { box.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No shows yet.' })); }
         $('#fppBM_countShows').text(cfg.shows.length || '');
+        $('#fppBM_subCountShows').text(cfg.shows.length || '0');
     }
 
     function ruleParams(r) {
@@ -1120,7 +1152,10 @@
         showTab('setup');
         openSec('elements');
         var d = document.querySelector('#fppBM_elements details[data-key="' + itemKey('el:', e) + '"]');
-        if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); }
+        if (d) {
+            for (var p = d; p; p = p.parentElement ? p.parentElement.closest('details') : null) { p.open = true; }
+            d.scrollIntoView({ block: 'start' });
+        }
     }
     // Same rules as the controller (swapcore.expand_out / choose_variant).
     function expandOut(ids) {
@@ -1190,7 +1225,7 @@
                 return el('tr', { class: v.masked.length ? 'table-warning' : '' }, [
                     el('td', { text: c[0] + ' out' }),
                     el('td', {}, [el('span', { text: v.playlist + (v.playlist === sh.aMode ? ' (A-Mode)' : '') }),
-                        notes.length ? el('div', { class: 'small text-body-secondary', text: notes.join('; ') }) : null])]);
+                        notes.length ? el('div', { class: 'small' + (v.masked.length ? '' : ' text-body-secondary'), text: notes.join('; ') }) : null])]);
             });
             if (shows.length > 1) { box.appendChild(el('div', { class: 'small fw-semibold mt-2', text: sh.aMode })); }
             box.appendChild(el('div', { class: 'table-responsive' }, [el('table', { class: 'table table-sm mb-2' }, [
@@ -1198,6 +1233,25 @@
                 el('tbody', {}, rows)])]));
         });
     }
+
+    // ---------- Setup sub-tabs (Elements / Shows) ----------
+    var SUBS = ['elements', 'shows'];
+    function currentSub() {
+        var a = document.querySelector('#fppBM_subtabs .nav-link.active');
+        return a ? a.getAttribute('data-subtab') : 'elements';
+    }
+    function showSub(name) {
+        if (SUBS.indexOf(name) < 0) { name = 'elements'; }
+        document.querySelectorAll('#fppBM_subtabs .nav-link').forEach(function (b) {
+            var on = b.getAttribute('data-subtab') === name;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('#fppBM [data-sub]').forEach(function (p) { p.classList.toggle('d-none', p.getAttribute('data-sub') !== name); });
+        try { localStorage.setItem('fppBM.sub', name); } catch (e) { /* storage unavailable */ }
+        if (currentTab() === 'setup' && history.replaceState) { history.replaceState(null, '', location.pathname + location.search + '#setup/' + name); }
+    }
+    $(document).on('click', '#fppBM_subtabs .nav-link', function () { showSub(this.getAttribute('data-subtab')); window.scrollTo(0, document.getElementById('fppBM').offsetTop); });
 
     // ---------- tabs ----------
     var TABS = ['status', 'setup', 'triggers', 'settings'];
@@ -1218,7 +1272,7 @@
         });
         document.querySelectorAll('#fppBM [data-pane]').forEach(function (p) { p.classList.toggle('d-none', p.getAttribute('data-pane') !== name); });
         try { localStorage.setItem('fppBM.tab', name); } catch (e) { /* storage unavailable */ }
-        if (history.replaceState) { history.replaceState(null, '', location.pathname + location.search + '#' + name); }
+        if (history.replaceState) { history.replaceState(null, '', location.pathname + location.search + '#' + name + (name === 'setup' ? '/' + currentSub() : '')); }
         saveBarVis();
         if (cfg) {
             if (name === 'setup') { renderElements(); }
@@ -1229,12 +1283,18 @@
     $(document).on('click', '#fppBM [data-goto]', function (ev) {
         ev.preventDefault();
         showTab(this.getAttribute('data-goto'));
+        var subgo = this.getAttribute('data-sub-go');
+        if (subgo) { showSub(subgo); showTab('setup'); window.scrollTo(0, document.getElementById('fppBM').offsetTop); return; }
         var sec = this.getAttribute('data-sec-go');
         if (sec) { openSec(sec); var d = document.querySelector('#fppBM details[data-sec="' + sec + '"]'); if (d) { d.scrollIntoView({ block: 'start' }); } }
         else { window.scrollTo(0, document.getElementById('fppBM').offsetTop); }
     });
     (function () {
         var want = (location.hash || '').replace('#', '');
+        var sub = want.split('/')[1];
+        want = want.split('/')[0];
+        if (SUBS.indexOf(sub) < 0) { try { sub = localStorage.getItem('fppBM.sub') || 'elements'; } catch (e) { sub = 'elements'; } }
+        showSub(sub);
         if (new URLSearchParams(location.search).get('q')) { want = 'status'; }
         if (TABS.indexOf(want) < 0) {
             try { want = localStorage.getItem('fppBM.tab') || 'status'; } catch (e) { want = 'status'; }
@@ -1419,7 +1479,13 @@
     });
     function openSec(name) {
         var d = document.querySelector('#fppBM details[data-sec="' + name + '"]');
-        if (d) { d.open = true; var pane = d.closest('[data-pane]'); if (pane) { showTab(pane.getAttribute('data-pane')); } }
+        if (d) {
+            d.open = true;
+            var sub = d.closest('[data-sub]');
+            if (sub) { showSub(sub.getAttribute('data-sub')); }
+            var pane = d.closest('[data-pane]');
+            if (pane) { showTab(pane.getAttribute('data-pane')); }
+        }
     }
     $('#fppBM_addElement').on('click', function () { cfg.elements.push(newElement()); openSec('elements'); renderAll(); markDirty(); });
     $('#fppBM_fromFpp').on('click', function () {
@@ -1510,7 +1576,7 @@
         b.appendChild(el('div', {}, [el('strong', { text: 'Added ' + addedNow.join(', ') + '.' }),
             ' Next: add the B-Mode playlists that leave them out, then choose what takes them out. Their offline checks are on (Ask me); change that under Triggers.']));
         b.appendChild(el('div', { class: 'd-flex flex-wrap gap-3 mt-1' }, [
-            el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'setup', 'data-sec-go': 'shows' }, ['Go to Shows ', el('i', { class: 'fas fa-arrow-right' })]),
+            el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'setup', 'data-sub-go': 'shows' }, ['Go to Shows ', el('i', { class: 'fas fa-arrow-right' })]),
             el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', 'data-goto': 'triggers' }, ['Triggers ', el('i', { class: 'fas fa-arrow-right' })]),
             el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 ms-auto text-body-secondary', text: 'Dismiss',
                 on: { click: function () { addedNow = []; b.classList.add('d-none'); } } })]));
