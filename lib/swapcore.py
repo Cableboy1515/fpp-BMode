@@ -303,8 +303,8 @@ DEFAULT_CONFIG = {
     "weatherMinutes": 20,
     "dryRun": False,
     "weatherEnabled": False,
-    "notifyMqtt": True,
-    "notifyEmail": False,
+    "notifyMqtt": False,     # Home Assistant: off until you set it up
+    "notifyEmail": True,     # email (through FPP's Email settings) is the main channel
     "emailTo": "",
     "setupDone": False,      # first-run wizard finished or skipped
 }

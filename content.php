@@ -29,6 +29,7 @@
   #fppBM summary .form-switch .form-check-input { float: none; margin: 0; }
   /* FPP turns hovered active tabs' text white (meant for its red pills). */
   #fppBM #fppBM_subtabs { margin-left: 0; margin-right: 0; gap: .5rem; flex-wrap: nowrap; }
+  #fppBM > [data-pane] > .row { margin-left: 0; margin-right: 0; }
   #fppBM #fppBM_subtabs li { margin: 0; }
   #fppBM .nav-tabs .nav-link.active, #fppBM .nav-tabs .nav-link.active:hover { color: var(--bs-emphasis-color); background-color: var(--bs-body-bg); }
 </style>
@@ -255,23 +256,21 @@
         <div class="card-header"><h2 class="h5 mb-0">Notifications</h2></div>
         <div class="card-body">
           <div class="form-check mb-1">
-            <input class="form-check-input" type="checkbox" id="fppBM_notifyMqtt" data-key="notifyMqtt">
-            <label class="form-check-label" for="fppBM_notifyMqtt">Home Assistant (through FPP's MQTT connection)</label>
-          </div>
-          <div class="form-text mb-2" id="fppBM_mqttNote"></div>
-          <div class="form-check mb-1">
             <input class="form-check-input" type="checkbox" id="fppBM_notifyEmail" data-key="notifyEmail">
-            <label class="form-check-label" for="fppBM_notifyEmail">Email (through FPP's <a href="settings.php#settings-email">Email settings</a>)</label>
+            <label class="form-check-label" for="fppBM_notifyEmail"><strong>Email</strong> (through FPP's <a href="settings.php#settings-email">Email settings</a>)</label>
           </div>
-          <div class="row g-2 mb-2">
+          <div class="form-text mb-2" id="fppBM_emailNote"></div>
+          <div class="row g-2 mb-3">
             <label class="col-sm-4 col-form-label" for="fppBM_emailTo">Send to</label>
             <div class="col-sm-8"><input type="text" class="form-control" id="fppBM_emailTo" data-key="emailTo" maxlength="200"></div>
           </div>
-          <div class="form-text mb-3" id="fppBM_emailNote"></div>
+          <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" id="fppBM_notifyMqtt" data-key="notifyMqtt">
+            <label class="form-check-label" for="fppBM_notifyMqtt">Home Assistant (phone notifications with Yes/No buttons)</label>
+          </div>
+          <div class="mb-3" id="fppBM_mqttNote"></div>
           <button type="button" class="btn btn-outline-primary" id="fppBM_testNotify"><i class="fas fa-paper-plane"></i> Send test notification</button>
-          <p class="small text-body-secondary mt-3 mb-0">History is kept for 90 days. For phone notifications with <em>Enter B-Mode</em> / <em>Ignore</em> buttons, import the
-            <a href="plugin.php?plugin=fpp-BMode&amp;file=ha/bmode_notifications.yaml&amp;nopage=1">Home Assistant blueprint</a>
-            (Settings &rarr; Automations &amp; scenes &rarr; Blueprints &rarr; Import, or copy it into <code>blueprints/automation/</code>).</p>
+          <p class="small text-body-secondary mt-3 mb-0">History is kept for 90 days.</p>
         </div>
       </div>
     </div>
@@ -1160,6 +1159,43 @@
         $('#fppBM_countWarnings').text(nWarn || '');
     }
 
+    // Notification help, shared by Settings and the setup guide.
+    var BLUEPRINT_URL = 'https://github.com/Cableboy1515/fpp-BMode/blob/master/ha/bmode_notifications.yaml';
+    function emailInfo() {
+        var ok = !!(last && last.emailConfigured);
+        if (!ok) {
+            return el('div', { class: 'small text-warning-emphasis' }, [el('i', { class: 'fas fa-exclamation-triangle me-1' }),
+                'No email is set up in FPP yet, so B-Mode can\u2019t send email. Set it up under ',
+                el('a', { href: 'settings.php#settings-email', text: 'FPP Settings \u2192 Email' }), ', then send a test from here.']);
+        }
+        var to = cfg.emailTo || (last && last.emailDefaultTo) || '';
+        return el('div', { class: 'small text-body-secondary', text: to ? 'Sends to ' + to + (cfg.emailTo ? '.' : ' (FPP\u2019s default address). Add other addresses below.') : 'Enter an address below.' });
+    }
+    function haSteps() {
+        var mq = !!(last && last.mqttConfigured);
+        var copy = el('button', { type: 'button', class: 'btn btn-sm btn-link p-0 ms-1 align-baseline', text: 'Copy', on: { click: function () {
+            try { navigator.clipboard.writeText(BLUEPRINT_URL); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select and copy it'; }
+        } } });
+        return el('div', { class: 'small border rounded p-2 mt-1' }, [
+            el('div', { class: 'fw-semibold mb-1', text: 'To get B-Mode notifications in Home Assistant:' }),
+            el('ol', { class: 'mb-0 ps-3' }, [
+                el('li', { class: 'mb-1' }, [mq ? el('span', { class: 'text-success' }, [el('i', { class: 'fas fa-check me-1' }), 'FPP is connected to MQTT. ']) : null,
+                    mq ? 'Make sure it uses the same MQTT broker as Home Assistant.' : el('span', {}, ['Connect FPP to Home Assistant\u2019s MQTT broker (for example the Mosquitto add-on) under ',
+                        el('a', { href: 'settings.php#settings-mqtt', text: 'FPP Settings \u2192 MQTT' }), ': the broker\u2019s address, user name and password.'])]),
+                el('li', { class: 'mb-1' }, ['In Home Assistant, go to Settings \u2192 Automations & scenes \u2192 Blueprints \u2192 Import blueprint and paste this address: ',
+                    el('code', { class: 'text-break', text: BLUEPRINT_URL }), copy]),
+                el('li', { class: 'mb-1', text: 'Create an automation from the \u201cB-Mode notifications\u201d blueprint and enter your phone\u2019s notify service without \u201cnotify.\u201d, for example mobile_app_your_phone.' }),
+                el('li', { text: 'Send a test notification. B-Mode\u2019s status sensors also appear in Home Assistant by themselves.' })])]);
+    }
+    function renderNotifyNotes() {
+        var en = document.getElementById('fppBM_emailNote'), mn = document.getElementById('fppBM_mqttNote');
+        if (!en || !cfg) { return; }
+        en.textContent = ''; en.appendChild(emailInfo());
+        $('#fppBM_emailTo').attr('placeholder', last && last.emailDefaultTo ? 'FPP default: ' + last.emailDefaultTo : 'name@example.com');
+        mn.textContent = '';
+        if (cfg.notifyMqtt) { mn.appendChild(haSteps()); }
+    }
+
     function renderSettings(r) {
         $('#fppBM [data-key]').each(function () {
             var k = this.getAttribute('data-key');
@@ -1170,9 +1206,9 @@
             : 'Needs the fpp-brightness plugin; without it an immediate change cuts straight over.');
         $('#fppBM_weatherNote').text(r.location ? 'Uses this player\u2019s location from FPP\u2019s settings. Your approximate location is sent to the weather services.'
             : 'Set this player\u2019s latitude and longitude in FPP\u2019s settings first.');
-        $('#fppBM_mqttNote').text(r.mqttConfigured ? 'Also creates B-Mode sensors in Home Assistant.' : 'FPP\u2019s MQTT connection is not set up yet.');
+        renderNotifyNotes();
         $('#fppBM_emailTo').attr('placeholder', r.emailDefaultTo ? 'FPP default: ' + r.emailDefaultTo : 'name@example.com');
-        $('#fppBM_emailNote').text(r.emailConfigured ? 'Blank = FPP\u2019s default To address.' : 'Set up FPP\u2019s Email settings first.');
+
     }
 
     // ---------- links between setup and triggers ----------
@@ -1422,7 +1458,7 @@
     function wizWelcome(b) {
         b.appendChild(el('p', { text: 'B-Mode keeps your show running when something can\u2019t take part. Your normal playlist is the A-Mode. When an element has to sit out (a controller goes offline, high wind for the mega tree, snow on the projector lens), B-Mode switches to a B-Mode playlist that leaves it out, at the matching song.' }));
         b.appendChild(el('p', { text: 'This takes a few minutes: pick what might sit out, the playlists that replace them, and what should trigger a switch. Everything can be changed later on the tabs.' }));
-        b.appendChild(wizCheck(el('strong', { text: 'Dry run while I set up' }), 'B-Mode notifies and logs what it would do, but changes nothing', !!cfg.dryRun, function (v) { cfg.dryRun = v; markDirty(true); }));
+        b.appendChild(wizCheck(el('strong', { text: 'Dry run while I set up' }), 'B-Mode notifies and logs what it would do, but changes nothing', !!cfg.dryRun, function (v) { setKey('dryRun', v); markDirty(true); }));
     }
     // A boxed group in the guide: header with a count, an optional filter, and a
     // fixed-height list that scrolls (with a hint when there's more below).
@@ -1545,8 +1581,9 @@
     function wizWeather(b) {
         b.appendChild(el('p', { text: 'Optional: switch on the weather that matters for your display, and pick what it takes out.' }));
         var loc = last && last.location;
-        b.appendChild(el('div', { class: 'small mb-2 ' + (loc ? 'text-body-secondary' : 'text-warning-emphasis'), text: loc ? 'Forecasts use this player\u2019s location from FPP\u2019s settings.'
-            : 'FPP doesn\u2019t have this player\u2019s location yet (FPP Settings \u2192 System). Forecasts need it.' }));
+        b.appendChild(loc ? el('div', { class: 'small mb-2 text-body-secondary', text: 'Forecasts use this player\u2019s location from FPP\u2019s settings.' })
+            : el('div', { class: 'small mb-2 text-warning-emphasis' }, ['FPP doesn\u2019t have this player\u2019s location yet, and forecasts need it. Set it under ',
+                el('a', { href: 'settings.php#settings-localization', text: 'FPP Settings \u2192 Localization' }), '.']));
         var presets = [['wind_gust', 'High wind gusts', 'High wind'], ['snowfall', 'Snow', 'Snow'], ['rain_chance', 'Rain', 'Rain']];
         var prev = cfg.rules.filter(function (x) { return DEFAULTS[x.type] && x.actionChosen !== false; })[0];
         presets.forEach(function (pr) {
@@ -1559,7 +1596,7 @@
                     cfg.rules.push({ name: pr[2], enabled: true, type: pr[0], params: { enter: DEFAULTS[pr[0]][0], exit: DEFAULTS[pr[0]][1] }, elements: [],
                                      action: prev ? prev.action : 'ask', actionChosen: !!prev, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 10, onClear: 'auto' });
                 } else if (r) { r.enabled = sw.checked; }
-                if (sw.checked) { cfg.weatherEnabled = true; }
+                if (sw.checked) { setKey('weatherEnabled', true); }
                 markDirty(true); renderWizard();
             });
             card.appendChild(el('div', { class: 'form-check form-switch' }, [sw, el('label', { class: 'form-check-label fw-semibold', for: sw.id, text: pr[1] })]));
@@ -1586,10 +1623,25 @@
         }
     }
     function wizFinish(b) {
-        var mq = !!(last && last.mqttConfigured), em = !!(last && last.emailConfigured);
         b.appendChild(el('p', { text: 'Where should B-Mode tell you (and ask you) things?' }));
-        b.appendChild(wizCheck('Home Assistant', mq ? 'through FPP\u2019s MQTT connection' : 'FPP\u2019s MQTT connection isn\u2019t set up yet', !!cfg.notifyMqtt, function (v) { cfg.notifyMqtt = v; markDirty(true); }));
-        b.appendChild(wizCheck('Email', em ? 'through FPP\u2019s Email settings' : 'FPP\u2019s Email settings aren\u2019t set up yet', !!cfg.notifyEmail, function (v) { cfg.notifyEmail = v; markDirty(true); }));
+        var emBox = el('div', { class: 'ms-4 mb-3' }), haBox = el('div', { class: 'ms-4 mb-3' });
+        function drawEm() {
+            emBox.textContent = '';
+            if (!cfg.notifyEmail) { return; }
+            emBox.appendChild(emailInfo());
+            if (last && last.emailConfigured) {
+                var to = input(cfg, 'emailTo', 'text', { maxlength: 200, placeholder: last.emailDefaultTo ? 'FPP default: ' + last.emailDefaultTo : 'name@example.com' });
+                to.addEventListener('input', function () { setKey('emailTo', to.value); });
+                to.addEventListener('change', drawEm);
+                emBox.appendChild(el('div', { class: 'row g-2 mt-1' }, [field('Send to (optional)', to)]));
+            }
+        }
+        function drawHa() { haBox.textContent = ''; if (cfg.notifyMqtt) { haBox.appendChild(haSteps()); } }
+        b.appendChild(wizCheck(el('strong', { text: 'Email' }), 'the main way B-Mode tells and asks you', !!cfg.notifyEmail, function (v) { setKey('notifyEmail', v); markDirty(true); drawEm(); }));
+        b.appendChild(emBox);
+        b.appendChild(wizCheck('Home Assistant', 'phone notifications with Yes/No buttons (needs a few steps in Home Assistant)', !!cfg.notifyMqtt, function (v) { setKey('notifyMqtt', v); markDirty(true); drawHa(); }));
+        b.appendChild(haBox);
+        drawEm(); drawHa();
         var res = el('span', { class: 'small ms-2' });
         b.appendChild(el('div', { class: 'mt-2' }, [el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', on: { click: function () {
             res.textContent = 'Sending\u2026';
@@ -1607,7 +1659,7 @@
             el('li', { text: cfg.elements.length + ' element' + (cfg.elements.length === 1 ? '' : 's') + (cfg.elements.length ? ': ' + cfg.elements.map(function (e) { return e.name; }).join(', ') : '') }),
             el('li', { text: sh && sh.aMode ? 'Show: ' + sh.aMode + ' with ' + (sh.bModes || []).filter(function (x) { return x.playlist; }).length + ' B-Mode playlist(s)' : 'No show yet' }),
             el('li', { text: 'Offline checks: ' + cfg.elements.filter(hasCheck).length + (wx.length ? ' \u00b7 Weather: ' + wx.join(', ') : '') })]));
-        b.appendChild(wizCheck(el('strong', { text: 'Keep dry run on for now' }), 'Recommended for a night or two: see what B-Mode would do before it does it', !!cfg.dryRun, function (v) { cfg.dryRun = v; markDirty(true); }));
+        b.appendChild(wizCheck(el('strong', { text: 'Keep dry run on for now' }), 'Recommended for a night or two: see what B-Mode would do before it does it', !!cfg.dryRun, function (v) { setKey('dryRun', v); markDirty(true); }));
         b.appendChild(el('div', { class: 'small text-body-secondary mt-2', text: 'FPP warning triggers, custom devices and extra actions (smart plugs, relays) are on the Setup and Triggers tabs.' }));
     }
 
@@ -1686,6 +1738,14 @@
     }
     function renderAll() { renderElements(); renderShows(); renderRules(); renderOffline(); renderCoverage(); }
 
+    // Settings shown as fields on the Settings tab are read back from those
+    // fields when saving, so anything else that changes one must update its field.
+    function setKey(k, v) {
+        cfg[k] = v;
+        var f = document.querySelector('#fppBM [data-key="' + k + '"]');
+        if (f) { if (f.type === 'checkbox') { f.checked = !!v; } else { f.value = v; } }
+        if (/^(notifyMqtt|notifyEmail|emailTo)$/.test(k)) { renderNotifyNotes(); }
+    }
     function collect() {
         $('#fppBM [data-key]').each(function () {
             var k = this.getAttribute('data-key');
@@ -1741,7 +1801,7 @@
                 el('i', { class: 'fas fa-flask' }),
                 el('span', { class: 'me-auto' }, [el('strong', { text: 'Dry run is on. ' }), 'B-Mode only notifies you and logs what it would do; nothing switches or blacks out.']),
                 el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', text: 'Turn off dry run', on: { click: function () {
-                    cfg.dryRun = false; $('#fppBM_dryRun').prop('checked', false); markDirty(true);
+                    setKey('dryRun', false); markDirty(true);
                 } } })]));
         }
         var s = r.state || {}, names = {};
@@ -1850,7 +1910,10 @@
                 cfg = JSON.parse(JSON.stringify(r.config)); markSaved(); renderAll(); renderSettings(r); setSaveStatus();
                 if (first && !r.config.setupDone && (freshInstall(r.config) || !isNaN(wizStoredStep()))) {
                     var at = wizStoredStep();
-                    if (isNaN(at)) { cfg.dryRun = true; $('#fppBM_dryRun').prop('checked', true); markDirty(true); at = 0; }
+                    if (isNaN(at)) {
+                        setKey('dryRun', true); setKey('notifyEmail', true); setKey('notifyMqtt', false);
+                        markDirty(true); at = 0;
+                    }
                     startWizard(at);
                 }
             }
@@ -1998,6 +2061,7 @@
     });
     $('#fppBM_addWarning').on('click', function () { addTrigger(WARNING_CHOICE); });
     $('#fppBM_runSetup').on('click', function () { startWizard(0); });
+    $('#fppBM').on('change input', '#fppBM_notifyMqtt, #fppBM_notifyEmail, #fppBM_emailTo', function () { setTimeout(renderNotifyNotes, 0); });
     $('#fppBM').on('input', '[data-key]:not([type=number])', function () { markDirty(); });
     $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
     $('#fppBM_testNotify').on('click', function () {

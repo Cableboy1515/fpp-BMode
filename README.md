@@ -27,6 +27,10 @@ on. This Falcon Player plugin does the same for your light show.
   **Setup** (elements and shows, with a *What plays when* table worked out from
   them), **Triggers** (offline checks, weather and FPP warnings, each with its own Add
   and an on/off switch per trigger) and **Settings**.
+- **Notifications:** email (through FPP's Email settings) is the main channel and
+  is on by default. Home Assistant is off until you tick it; the page then lists
+  the steps (connect FPP to HA's MQTT broker, import the blueprint, pick your
+  phone's notify service).
 - **Setup guide.** A fresh install opens a six-step guide (what might sit out,
   the playlists that replace it, what happens when something goes offline,
   weather, notifications), with dry run on while you set up. *Skip setup* is on
