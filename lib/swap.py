@@ -551,6 +551,8 @@ def sync_power(cfg, s, info):
             token = secrets.token_hex(4)
             pw[eid] = {"want": want, "token": token, "status": "turning " + want, "since": int(C.NOW())}
             jobs.append((eid, want, token))
+            if want == "on":                # give it time to boot before its check counts
+                s.setdefault("graceEl", {})[eid] = int(C.NOW()) + e["power"]["warmupSec"] + 60
             log.info("Power: %s -> %s", e["name"], want)
     return jobs
 
@@ -568,6 +570,19 @@ def finish(cfg, s, info):
 # --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
+def start_grace(cfg, s, why):
+    """Offline checks hold off while things boot (FPP starting, the show starting)."""
+    mins = cfg.get("startupGraceMin", 3)
+    if not mins:
+        return
+    until = int(C.NOW()) + mins * 60
+    g = s.get("grace") or {}
+    if g.get("until", 0) >= until:
+        return
+    s["grace"] = {"until": until, "why": why, "seen": []}
+    log.info("Startup grace until %s (%s)", time.strftime("%H:%M:%S", time.localtime(until)), why)
+
+
 def close_questions(s, why):
     """Drop unanswered questions (their triggers count as handled)."""
     qs = s.get("questions") or {}
@@ -941,6 +956,12 @@ def do_event():
             note(s, "Blacked out %s (end of song)." % ", ".join(due), "mode")
         if not info["playing"] and s.get("seen"):
             close_questions(s, "The show ended")
+            s["showStopAt"] = int(C.NOW())
+        if info["playing"] and not s.get("seen"):
+            # A real start, not a brief stop while B-Mode switches playlists.
+            stop = s.get("showStopAt")
+            if not stop or C.NOW() - stop > 120:
+                start_grace(cfg, s, "The show started")
         if not info["playing"] and s.get("seen") and not cfg["carryOver"]:
             for k in ("manual", "external"):
                 s["sources"].pop(k, None)
@@ -971,6 +992,7 @@ def do_startup():
             run_actions(action_delta(cfg, set(), req, all_now=True, s=s, force=blackout_only(s))[1])
             note(s, "fppd restarted in %s; re-applied element presets" % mode_label(cfg, req))
         s["applied"] = sorted(req)
+        start_grace(cfg, s, "FPP started")
         if dark_models(s):                  # hand blackouts survive restarts
             ok = apply_dark(s, list(dark_models(s)))
             if ok:

@@ -277,9 +277,39 @@ def ask(cfg, s, rule, kind, text, info):
     return qid
 
 
+def in_grace(s, rule):
+    """Is this element's offline check still waiting for it to boot?"""
+    if not rule.get("health"):
+        return False
+    eid = rule["elements"][0]
+    now = C.NOW()
+    if (s.get("graceEl") or {}).get(eid, 0) > now:
+        return True
+    g = s.get("grace")
+    return bool(g and g["until"] > now and eid not in g.get("seen", []))
+
+
+def end_grace_for(s, rule):
+    """First contact: it's up, so normal checking starts now."""
+    eid = rule["elements"][0]
+    (s.get("graceEl") or {}).pop(eid, None)
+    g = s.get("grace")
+    if g and eid not in g.setdefault("seen", []):
+        g["seen"].append(eid)
+
+
 def step_rule(cfg, s, rule, cond, value, err, info, changes):
     rs = s["rules"].setdefault(rule["id"], {})
     rs.update(lastCheck=int(C.NOW()), value=value, error=err)
+    if in_grace(s, rule) and not rs.get("tripped"):
+        if cond:
+            # Still booting: don't count it yet. If it never answers, the first
+            # failed check after the grace trips it straight away.
+            rs["starting"] = True
+            rs["fails"] = DEVICE_FAILS_TO_TRIP - 1
+            return
+        end_grace_for(s, rule)
+    rs.pop("starting", None)
     if cond is None and rule["type"] not in core.NUMERIC_RULES:
         return
     tripped = bool(rs.get("tripped"))
@@ -392,6 +422,11 @@ def tick(cfg, info, window):
             if r["id"] in results:
                 step_rule(cfg, s, r, *results[r["id"]], info, changes)
         expire_questions(cfg, s, info, changes)
+        if s.get("grace") and s["grace"]["until"] <= C.NOW():
+            s["grace"] = None
+        for k, t in list((s.get("graceEl") or {}).items()):
+            if t <= C.NOW():
+                s["graceEl"].pop(k)
         if not window and not info["playing"]:
             swap.close_questions(s, "No show is running")
         s["window"] = list(window) if window else None

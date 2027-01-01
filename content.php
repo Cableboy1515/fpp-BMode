@@ -267,6 +267,12 @@
             <label class="col-sm-6 col-form-label" for="fppBM_checkSeconds">Device checks every</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_checkSeconds" data-key="checkSeconds" min="10" max="300"><span class="input-group-text">s</span></div></div>
           </div>
+          <div class="row g-2 mt-0">
+            <label class="col-sm-6 col-form-label" for="fppBM_startupGraceMin">Startup grace</label>
+            <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_startupGraceMin" data-key="startupGraceMin" min="0" max="30"><span class="input-group-text">min</span></div></div>
+            <div class="col-12 form-text mt-0">After FPP or the show starts, offline checks wait this long so slow devices can boot. A device counts as up as soon as it answers;
+              one that never answers is flagged when the time runs out. 0 turns this off.</div>
+          </div>
       </div>
     </div>
   </details>
@@ -884,6 +890,7 @@
     function elementHealth(id) {
         var rs = last && last.state && last.state.rules && last.state.rules['health-' + id];
         if (!rs) { return null; }
+        if (rs.starting) { return 'starting up (waiting for it to boot)'; }
         if (rs.error) { return 'check error: ' + rs.error; }
         return (rs.tripped ? 'OFFLINE' : 'online') + (rs.value ? ' \u00b7 ' + rs.value : '') + (rs.lastCheck ? ' \u00b7 ' + hhmm(rs.lastCheck) : '');
     }
@@ -2260,6 +2267,12 @@
 
         var en = document.getElementById('fppBM_elementsNow');
         en.textContent = '';
+        var booting = (r.config.elements || []).filter(function (e) { var x = (s.rules || {})['health-' + e.id]; return x && x.starting && !x.tripped; });
+        if (booting.length) {
+            var gu = Math.max((s.grace && s.grace.until) || 0, Math.max.apply(null, booting.map(function (e) { return (s.graceEl || {})[e.id] || 0; })));
+            en.appendChild(el('div', { class: 'small mb-1 text-info-emphasis' }, [el('i', { class: 'fas fa-hourglass-half me-1' }),
+                'Starting up: waiting for ' + booting.map(function (e) { return e.name; }).join(', ') + (gu ? ' (checks count from ' + hhmm(gu) + ')' : '')]));
+        }
         (r.config.elements || []).forEach(function (e) {
             var isOut = !!out[e.id];
             // Out only through "black out only" (or set to black out): the show keeps playing.
@@ -2578,10 +2591,10 @@
         (cfg.rules || []).forEach(function (r) {
             if (TEMP[r.type] && r.params && r.params.enter !== undefined) { r.params.enter = conv(r.params.enter); r.params.exit = conv(r.params.exit); }
         });
-    $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
         cfg.tempUnit = to;
         renderRules();
     });
+    $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
     $('#fppBM_testNotify').on('click', function () {
         var b = $(this).prop('disabled', true);
         whenSaved(function () { $.ajax({ url: API + 'testnotify', method: 'POST', dataType: 'json', timeout: 70000 }).done(function (x) {

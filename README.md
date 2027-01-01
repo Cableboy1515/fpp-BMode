@@ -27,7 +27,11 @@ on. This Falcon Player plugin does the same for your light show.
   you tick that option. Elements can also run extra Command Presets.
 
   Hardware elements have a built-in offline check (switched on and set up under
-  Triggers). A model has no hardware of its own, so it's watched through its
+  Triggers). After FPP or the show starts, offline checks wait a *startup
+  grace* (3 minutes by default, under When to check) so slow devices can boot
+  without false alarms. A device counts as up as soon as it answers; one that
+  never answers is flagged when the grace runs out. When B-Mode switches a
+  smart plug on, that element gets its warm-up time too. A model has no hardware of its own, so it's watched through its
   controller. Watching that controller is your choice: the model's card and the
   Triggers tab offer *Watch that controller*, and the guide asks, unticked by
   default. FPP output controllers use FPP's own ping warnings;

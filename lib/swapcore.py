@@ -317,6 +317,7 @@ DEFAULT_CONFIG = {
     "enforceScheduleEnd": True,
     "leadHours": 3,
     "checkSeconds": 15,
+    "startupGraceMin": 3,    # offline checks wait this long after FPP or the show starts
     "weatherMinutes": 20,
     "dryRun": False,
     "weatherEnabled": False,
@@ -645,7 +646,8 @@ def normalize_config(cfg):
         if c[k] not in allowed:
             c[k] = DEFAULT_CONFIG[k]
     for k, lo, hi in (("fadeOutSeconds", 1, 10), ("fadeInSeconds", 1, 10), ("leadHours", 0, 12),
-                      ("checkSeconds", 10, 300), ("weatherMinutes", 10, 120)):
+                      ("checkSeconds", 10, 300), ("weatherMinutes", 10, 120),
+                      ("startupGraceMin", 0, 30)):
         c[k] = _int(c[k], lo, hi, DEFAULT_CONFIG[k])
     for k in ("fadeAudio", "fadeLights", "fadeIn", "carryOver", "enforceScheduleEnd", "dryRun",
               "weatherEnabled", "notifyMqtt", "notifyEmail", "setupDone"):
