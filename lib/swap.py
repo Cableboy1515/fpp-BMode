@@ -568,6 +568,18 @@ def finish(cfg, s, info):
 # --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
+def close_questions(s, why):
+    """Drop unanswered questions (their triggers count as handled)."""
+    qs = s.get("questions") or {}
+    if not qs:
+        return
+    n = len(qs)
+    for qid, q in list(qs.items()):
+        qs.pop(qid)
+        s.setdefault("rules", {}).setdefault(q["rule"], {})["ack"] = True
+    note(s, "%s: closed the unanswered question%s." % (why, "s" if n != 1 else ""), "question")
+
+
 def dark_models(s):
     """Models blacked out by hand: {name: {since, by, waiting?, from?}}."""
     return s.setdefault("dark", {})
@@ -927,6 +939,8 @@ def do_event():
         if due:
             apply_dark(s, due)
             note(s, "Blacked out %s (end of song)." % ", ".join(due), "mode")
+        if not info["playing"] and s.get("seen"):
+            close_questions(s, "The show ended")
         if not info["playing"] and s.get("seen") and not cfg["carryOver"]:
             for k in ("manual", "external"):
                 s["sources"].pop(k, None)

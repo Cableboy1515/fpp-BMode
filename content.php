@@ -8,6 +8,14 @@
   #fppBM details > summary::-webkit-details-marker { display: none; }
   #fppBM .fppBM-chev { transition: transform .15s ease; width: 1em; text-align: center; }
   #fppBM details[open] > summary .fppBM-chev { transform: rotate(90deg); }
+  /* More options on an element card: full-width rows you can't miss. */
+  #fppBM .fppBM-opt > summary { list-style: none; cursor: pointer; padding: .6rem .75rem; min-height: 44px; }
+  #fppBM .fppBM-opt > summary::-webkit-details-marker { display: none; }
+  #fppBM .fppBM-opt > summary:hover { background: var(--bs-tertiary-bg); }
+  #fppBM .fppBM-opt[open] > summary { border-bottom: 1px solid var(--bs-border-color); }
+  #fppBM .fppBM-opt .fppBM-optIcon { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--bs-secondary-bg); color: var(--bs-emphasis-color); flex: 0 0 auto; }
+  #fppBM .fppBM-opt.fppBM-on .fppBM-optIcon { background: var(--bs-primary); color: #fff; }
   #fppBM details.fppBM-item > summary { padding: .5rem; }
   #fppBM details.fppBM-item[open] > summary { border-bottom: var(--bs-border-width) solid var(--bs-border-color); }
   /* FPP styles every checkbox (1.75em green box). Put Bootstrap's check / switch
@@ -817,6 +825,29 @@
         }
         return rows;
     }
+    // A full-width row on an element card: icon, title, what's set up, and the editor when opened.
+    function optionRow(key, icon, title, status, on, body) {
+        var d = el('details', { class: 'fppBM-opt border rounded mt-2' + (on ? ' fppBM-on' : ''), 'data-key': key });
+        d.open = !!openState[key];
+        d.appendChild(el('summary', { class: 'd-flex align-items-center gap-2' }, [
+            el('span', { class: 'fppBM-optIcon' }, [el('i', { class: 'fas ' + icon })]),
+            el('span', { class: 'me-auto', style: 'min-width:0' }, [el('span', { class: 'fw-semibold d-block', text: title }),
+                el('span', { class: 'small text-body-secondary d-block text-break', text: status })]),
+            el('i', { class: 'fas fa-chevron-right fppBM-chev text-body-secondary' })]));
+        d.appendChild(el('div', { class: 'p-2' }, body));
+        d.addEventListener('toggle', function () { openState[key] = d.open; saveOpen(); });
+        return d;
+    }
+    function powerStatus(e) {
+        if (!powerOn(e)) { return 'Not set up \u2014 switch a smart plug off while it\u2019s out, and on when it\u2019s back'; }
+        var p = e.power, lab = (POWER_TYPES.filter(function (t) { return t[0] === p.type; })[0] || ['', ''])[1], bits = [];
+        if (p.type !== 'none') {
+            var where = p.host || p.entity || p.topic || (p.type === 'url' ? 'custom addresses' : '');
+            bits.push(lab.replace(/ \(.*\)$/, '') + (where ? ' ' + where : ''));
+        }
+        if (p.pjlink && p.pjlink.enabled) { bits.push('PJLink projector' + (p.type !== 'none' ? ', ' + p.pjlink.cooldownSec + ' s cool-down' : '')); }
+        return bits.join(' \u00b7 ');
+    }
     function newElement(o) {
         var e = Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
             models: [], host: { type: 'none' },
@@ -936,7 +967,8 @@
             var viaAsk = ch.map(function (x) { return x === 'Home Assistant' ? 'Home Assistant (with Yes/No buttons)' : x; }).join(' and ');
             t = (ch.length ? 'B-Mode sends a notification to ' + viaAsk + ', and the question also appears on the Status tab.'
                            : 'No notifications are set up, so the question only appears on the Status tab.') +
-                ' If nobody answers within ' + o.askTimeoutMin + ' minutes, ' + (o.askAutoSwitch ? what + ' is taken out anyway.' : 'nothing changes.');
+                (o.askAutoSwitch ? ' If nobody answers within ' + o.askTimeoutMin + ' minutes, ' + what + (what === 'those elements' ? ' are' : ' is') + ' taken out anyway.'
+                    : ' If nobody answers, nothing changes; you can still answer until the trigger clears or the show ends.');
         } else if (o.action === 'auto') {
             t = 'B-Mode takes ' + what + ' out straight away' + (ch.length ? ' and tells you by ' + via + '.' : '. No notifications are set up, so you\u2019ll only see it on the Status tab and in History.');
         } else {
@@ -1025,12 +1057,14 @@
         rows.push(actionHelp(hl, 'it'));
         if (hl.actionChosen === false) { return rows; }
         if (hl.action === 'ask') {
-            var wt = input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 });
-            wt.addEventListener('change', rerender);
-            rows.push(field('Wait for an answer (min)', wt));
             var aa = check(hl, 'askAutoSwitch', 'If there is no answer, take it out anyway');
             aa.querySelector('input').addEventListener('change', rerender);
             rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [aa]));
+            if (hl.askAutoSwitch) {
+                var wt = input(hl, 'askTimeoutMin', 'number', { min: 1, max: 240 });
+                wt.addEventListener('change', rerender);
+                rows.push(field('Take it out after waiting (min)', wt));
+            }
         }
         if (hl.action !== 'notify') {
             rows.push(field('Must be back online for (min)', input(hl, 'clearMinutes', 'number', { min: 0, max: 240 })));
@@ -1105,17 +1139,18 @@
                     var cl = checkLine(e);
                     if (cl) { c.appendChild(cl); }
                 }
-                var more = el('details', { class: 'mt-2' }, [el('summary', { class: 'small', text: 'Extra actions (Command Presets)' }),
-                    el('div', { class: 'row g-2 mt-1' }, [
-                        field('When it goes out, also run', chips(oo.offPresets, markDirty), 'e.g. a relay, smart plug or port power'),
-                        field('When it comes back, run', chips(oo.onPresets, markDirty))])]);
-                if (oo.offPresets.length || oo.onPresets.length) { more.open = true; }
-                c.appendChild(more);
-                var pwr = el('details', { class: 'mt-2' }, [el('summary', { class: 'small', text: 'Power: smart plug or projector' }),
-                    el('p', { class: 'small text-body-secondary mt-1 mb-1', text: 'Off while this element is out and on again when it comes back, switching on during the last song so it\u2019s warmed up. Outside show times B-Mode leaves it alone.' }),
-                    el('div', { class: 'row g-2' }, powerEditor(e, rerender))]);
-                if (powerOn(e)) { pwr.open = true; }
-                c.appendChild(pwr);
+                c.appendChild(el('div', { class: 'small fw-semibold mt-3', text: 'More options' }));
+                c.appendChild(optionRow('opt:' + e.id + ':power', 'fa-plug', 'Power: smart plug or projector', powerStatus(e), powerOn(e), [
+                    el('p', { class: 'small text-body-secondary mb-2', text: 'Off while this element is out and on again when it comes back, switching on during the last song so it\u2019s warmed up. Outside show times B-Mode leaves it alone.' }),
+                    el('div', { class: 'row g-2' }, powerEditor(e, rerender))]));
+                var nPre = oo.offPresets.length + oo.onPresets.length;
+                var preRow = optionRow('opt:' + e.id + ':presets', 'fa-bolt', 'Extra actions (Command Presets)',
+                    nPre ? [oo.offPresets.length ? oo.offPresets.length + ' when it goes out' : '', oo.onPresets.length ? oo.onPresets.length + ' when it comes back' : ''].filter(Boolean).join(' \u00b7 ')
+                        : 'None \u2014 run FPP Command Presets when it goes out or comes back', nPre > 0, [
+                    el('div', { class: 'row g-2' }, [
+                        field('When it goes out, also run', chips(oo.offPresets, function () { markDirty(); rerender(); }), 'e.g. a relay or port power'),
+                        field('When it comes back, run', chips(oo.onPresets, function () { markDirty(); rerender(); }))])]);
+                c.appendChild(preRow);
                 var d = collapsible(key, [
                     el('span', { class: 'badge ' + k.cls, text: k.label, title: k.tip }), nameText,
                     el('span', { class: 'small text-body-secondary', text: facts.join(' \u00b7 ') }),
@@ -1401,12 +1436,14 @@
                 actionHelp(r, (r.elements || []).length === 1 ? 'that element' : 'those elements')
             ]);
             if (r.actionChosen !== false && r.action === 'ask') {
-                var rwt = input(r, 'askTimeoutMin', 'number', { min: 1, max: 240 });
-                rwt.addEventListener('change', reRule);
-                rows.push(field('Wait for an answer (min)', rwt));
                 var raa = check(r, 'askAutoSwitch', 'If there is no answer, take them out anyway');
                 raa.querySelector('input').addEventListener('change', reRule);
                 rows.push(el('div', { class: 'col-12 col-md-6 col-xl-4 d-flex align-items-end' }, [raa]));
+                if (r.askAutoSwitch) {
+                    var rwt = input(r, 'askTimeoutMin', 'number', { min: 1, max: 240 });
+                    rwt.addEventListener('change', reRule);
+                    rows.push(field('Take them out after waiting (min)', rwt));
+                }
             }
             if (r.actionChosen !== false && r.action !== 'notify') {
                 rows.push(field('Must stay clear for (min)', input(r, 'clearMinutes', 'number', { min: 0, max: 240 })));
@@ -2253,7 +2290,7 @@
         Object.keys(s.questions || {}).forEach(function (qid) {
             var q = s.questions[qid];
             qbox.appendChild(el('div', { class: 'alert alert-warning d-flex flex-wrap align-items-center gap-2' + (qid === want ? ' border border-3' : '') }, [
-                el('span', { class: 'me-auto', text: q.text + ' (asked ' + hhmm(q.asked) + ', waits until ' + hhmm(q.timeout) + ')' }),
+                el('span', { class: 'me-auto', text: q.text + ' (asked ' + hhmm(q.asked) + (q.timeout ? ', taken out at ' + hhmm(q.timeout) + ' if there\u2019s no answer)' : ', open until the show ends)') }),
                 el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: q.kind === 'enter' ? 'Enter B-Mode' : 'Return to A-Mode',
                     on: { click: function () { sendCommand('B-Mode - Answer', [qid, 'Yes'], 'Answered'); } } }),
                 el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: q.kind === 'enter' ? 'Ignore' : 'Stay',

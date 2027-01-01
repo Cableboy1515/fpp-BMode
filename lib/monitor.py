@@ -266,7 +266,10 @@ def ask(cfg, s, rule, kind, text, info):
     qid = secrets.token_hex(3)
     s["questions"][qid] = {"rule": rule["id"], "kind": kind, "elements": rule_elements(cfg, rule),
                            "label": rule["name"], "text": text, "asked": int(C.NOW()),
-                           "timeout": int(C.NOW()) + rule["askTimeoutMin"] * 60}
+                           # A timer only when "take them out anyway" is ticked; otherwise the
+                           # question stays open until answered, the trigger clears or the show ends.
+                           "timeout": int(C.NOW()) + rule["askTimeoutMin"] * 60
+                           if kind == "enter" and rule["askAutoSwitch"] else None}
     yes = "Enter B-Mode" if kind == "enter" else "Return to A-Mode"
     notify.send(cfg, "B-Mode: " + rule["name"], text,
                 {"id": qid, "kind": kind, "yes": yes, "no": "Ignore" if kind == "enter" else "Stay"}, info=info)
@@ -344,7 +347,7 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
 def expire_questions(cfg, s, info, changes):
     rules = {r["id"]: r for r in core.all_rules(cfg)}
     for qid, q in list(s["questions"].items()):
-        if C.NOW() < q["timeout"]:
+        if q.get("timeout") is None or C.NOW() < q["timeout"]:
             continue
         s["questions"].pop(qid)
         r = rules.get(q["rule"])
@@ -389,6 +392,8 @@ def tick(cfg, info, window):
             if r["id"] in results:
                 step_rule(cfg, s, r, *results[r["id"]], info, changes)
         expire_questions(cfg, s, info, changes)
+        if not window and not info["playing"]:
+            swap.close_questions(s, "No show is running")
         s["window"] = list(window) if window else None
         s["monitorBeat"] = int(C.NOW())
         if changes:

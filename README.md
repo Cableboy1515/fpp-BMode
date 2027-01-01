@@ -113,8 +113,9 @@ cleared, it returns to A-Mode, always at a song boundary.
   - *Notify me and ask before taking it out*, *Take it out automatically, then
     notify me*, or *Just notify me (leave it in)*. New checks and triggers start
     on *Choose what to do…*; until you choose, they notify you and ask.
-  - What happens with no answer: nothing by default, or switch anyway if you
-    tick that option
+  - What happens with no answer: by default nothing, and the question stays
+    open until you answer, the trigger clears or the show ends. Tick *take them
+    out anyway* to set how many minutes to wait before they're taken out.
   - Entry and exit thresholds, so a reading hovering around the limit doesn't
     keep flipping the mode
   - How long it must stay clear before returning
