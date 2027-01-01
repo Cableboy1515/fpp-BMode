@@ -207,7 +207,8 @@
       </div>
     </summary>
     <div class="card-body">
-      <p class="small text-body-secondary">Wind, rain, snow and weather alerts in the forecast for your show.</p>
+      <p class="small text-body-secondary">Wind, rain, snow, temperature and weather alerts in the forecast for your show.
+        Temperature can also come from a sensor, such as one in a projector box.</p>
       <div id="fppBM_ruleChooser" class="border rounded p-2 mb-3 d-none"></div>
       <div id="fppBM_rules"></div>
       <div class="fw-semibold mt-3 mb-1">Forecasts</div>
@@ -220,6 +221,11 @@
           <div class="row g-2 mb-2">
             <label class="col-sm-6 col-form-label" for="fppBM_weatherMinutes">Refresh the forecast every</label>
             <div class="col-sm-6"><div class="input-group"><input type="number" class="form-control" id="fppBM_weatherMinutes" data-key="weatherMinutes" min="10" max="120"><span class="input-group-text">min</span></div></div>
+          </div>
+          <div class="row g-2 mb-2">
+            <label class="col-sm-6 col-form-label" for="fppBM_tempUnit">Temperatures in</label>
+            <div class="col-sm-6"><select class="form-select" id="fppBM_tempUnit" data-key="tempUnit">
+              <option value="F">&deg;F (Fahrenheit)</option><option value="C">&deg;C (Celsius)</option></select></div>
           </div>
       </div>
     </div>
@@ -298,6 +304,25 @@
           <div class="mb-3" id="fppBM_mqttNote"></div>
           <button type="button" class="btn btn-outline-primary" id="fppBM_testNotify"><i class="fas fa-paper-plane"></i> Send test notification</button>
           <p class="small text-body-secondary mt-3 mb-0">History is kept for 90 days.</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-12">
+      <div class="card h-100">
+        <div class="card-header"><h2 class="h5 mb-0">Home Assistant connection</h2></div>
+        <div class="card-body">
+          <p class="small text-body-secondary">Only needed to read a Home Assistant temperature sensor or switch a Home Assistant plug.
+            Notifications don&rsquo;t use this (they go through MQTT).</p>
+          <div class="row g-2 mb-2">
+            <label class="col-sm-4 col-form-label" for="fppBM_haUrl">Address</label>
+            <div class="col-sm-8"><input type="url" class="form-control" id="fppBM_haUrl" data-key="haUrl" maxlength="300" placeholder="http://homeassistant.local:8123"></div>
+          </div>
+          <div class="row g-2">
+            <label class="col-sm-4 col-form-label" for="fppBM_haToken">Access token</label>
+            <div class="col-sm-8"><input type="password" class="form-control" id="fppBM_haToken" data-key="haToken" maxlength="400" autocomplete="off">
+              <div class="form-text">In Home Assistant: your profile &rarr; Security &rarr; Long-lived access tokens &rarr; Create token.
+                It&rsquo;s kept on this player and never shown here again.</div></div>
+          </div>
         </div>
       </div>
     </div>
@@ -398,8 +423,17 @@
     var cfg = null, playlists = [], presets = [], last = null, ticks = 0;
     var RULE_TYPES = {
         wind_gust: 'Forecast wind gusts', wind_speed: 'Forecast sustained wind', rain_chance: 'Forecast chance of rain',
-        snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', warning_text: 'FPP warning contains text'
+        snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', temp_low: 'Temperature too cold', temp_high: 'Temperature too hot',
+        warning_text: 'FPP warning contains text'
     };
+    var TEMP = { temp_low: true, temp_high: true };
+    function tempU() { return '\u00b0' + ((cfg && cfg.tempUnit) || 'F'); }
+    function tempDefaults(t) {
+        var c = cfg && cfg.tempUnit === 'C';
+        return t === 'temp_low' ? (c ? [4, 7] : [40, 45]) : (c ? [35, 32] : [95, 90]);
+    }
+    var SENSOR_TYPES = [['mqtt', 'MQTT topic (Zigbee2MQTT, ESPHome, Tasmota, Shelly\u2026)'], ['http', 'Web address that returns the reading'],
+        ['ha', 'Home Assistant sensor'], ['fpp', 'FPP sensor (this player or another FPP)']];
     var HOST_TYPES = [['none', 'No check'], ['fpp_output', 'FPP output controller (FPP pings it)'], ['fpp_remote', 'Another FPP (remote or player)'],
         ['wled', 'WLED device'], ['ping', 'Ping an address'], ['tcp', 'Port is open'], ['http', 'Web page answers']];
     HOST_TYPES[0][1] = 'None (can\u2019t be checked)';
@@ -712,11 +746,83 @@
         var c = disc && disc.controllers.filter(function (x) { return x.address === addr; })[0];
         return c ? (c.description ? c.description + ' (' + addr + ')' : addr) : addr;
     }
+    function defaultPower() {
+        return { type: 'none', host: '', channel: 0, switchId: '', topic: '', onPayload: 'ON', offPayload: 'OFF', entity: '', onUrl: '', offUrl: '', method: 'GET',
+            pjlink: { enabled: false, host: '', password: '', cooldownSec: 90 }, warmupSec: 60 };
+    }
+    var POWER_TYPES = [['none', 'No smart plug'], ['shelly2', 'Shelly (Plus, Pro, Gen 2 and newer)'], ['shelly1', 'Shelly (Gen 1)'], ['tasmota', 'Tasmota'],
+        ['esphome', 'ESPHome'], ['mqtt', 'MQTT message (Zigbee2MQTT, Tasmota\u2026)'], ['ha', 'Home Assistant switch'], ['url', 'Custom web addresses']];
+    function powerOn(e) { return e.power && (e.power.type !== 'none' || (e.power.pjlink && e.power.pjlink.enabled)); }
+    function powerEditor(e, rerender) {
+        e.power = Object.assign(defaultPower(), e.power || {});
+        e.power.pjlink = Object.assign(defaultPower().pjlink, e.power.pjlink || {});
+        var p = e.power, pj = p.pjlink, rows = [];
+        var ty = select(p, 'type', POWER_TYPES);
+        ty.addEventListener('change', function () {
+            if (p.type === 'tasmota' && !p.channel) { p.channel = 1; }
+            if ((p.type === 'shelly1' || p.type === 'shelly2') && p.channel > 7) { p.channel = 0; }
+            if (p.type === 'esphome' && !p.switchId) { p.switchId = 'relay'; }
+            rerender();
+        });
+        rows.push(field('Smart plug', ty));
+        if (p.type === 'shelly1' || p.type === 'shelly2' || p.type === 'tasmota' || p.type === 'esphome') {
+            rows.push(field('Plug address', input(p, 'host', 'text', { maxlength: 253, placeholder: '192.168.1.50' })));
+            if (p.type === 'esphome') {
+                rows.push(field('Switch ID', input(p, 'switchId', 'text', { maxlength: 64, placeholder: 'relay' }), 'The switch\u2019s id in its ESPHome config (web server needed).'));
+            } else {
+                rows.push(field(p.type === 'tasmota' ? 'Relay (1 = first)' : 'Channel (0 = first)', input(p, 'channel', 'number', { min: p.type === 'tasmota' ? 1 : 0, max: 8 })));
+            }
+        } else if (p.type === 'mqtt') {
+            rows.push(field('Topic', input(p, 'topic', 'text', { maxlength: 200, placeholder: 'zigbee2mqtt/Projector plug/set' }), 'Sent through FPP\u2019s MQTT connection.'));
+            rows.push(field('Message for on', input(p, 'onPayload', 'text', { maxlength: 100 })));
+            rows.push(field('Message for off', input(p, 'offPayload', 'text', { maxlength: 100 }), 'Zigbee2MQTT: {"state":"OFF"}; Tasmota (cmnd/\u2026/POWER): OFF'));
+        } else if (p.type === 'ha') {
+            rows.push(field('Switch entity', input(p, 'entity', 'text', { maxlength: 100, placeholder: 'switch.projector_plug' })));
+            if (!cfg.haUrl || !cfg.haToken) {
+                rows.push(el('div', { class: 'col-12 small text-warning-emphasis' }, [el('i', { class: 'fas fa-exclamation-triangle me-1' }),
+                    'Add your Home Assistant address and token under ',
+                    el('a', { href: '#settings', text: 'Settings \u2192 Home Assistant connection', on: { click: function (ev) { ev.preventDefault(); showTab('settings'); } } }), ' first.']));
+            }
+        } else if (p.type === 'url') {
+            rows.push(field('Address to turn on', input(p, 'onUrl', 'url', { maxlength: 300 })));
+            rows.push(field('Address to turn off', input(p, 'offUrl', 'url', { maxlength: 300 })));
+            rows.push(field('Send as', select(p, 'method', [['GET', 'GET'], ['POST', 'POST']])));
+        }
+        var pjc = check(pj, 'enabled', 'It\u2019s a projector: switch it off over the network first (PJLink)');
+        pjc.querySelector('input').addEventListener('change', rerender);
+        rows.push(el('div', { class: 'col-12' }, [pjc, el('div', { class: 'form-text', text: 'Recommended for lamp projectors: the fan keeps cooling the lamp after it switches off, so B-Mode waits before cutting the power. Most networked projectors support PJLink; turn it on in the projector\u2019s network settings.' })]));
+        if (pj.enabled) {
+            rows.push(field('Projector address', input(pj, 'host', 'text', { maxlength: 253, placeholder: '192.168.1.51' })));
+            rows.push(field('PJLink password', input(pj, 'password', 'password', { maxlength: 32, autocomplete: 'off' }), 'Blank if it has none.'));
+            if (p.type !== 'none') { rows.push(field('Cool-down before cutting power (s)', input(pj, 'cooldownSec', 'number', { min: 0, max: 900 }), 'Check the manual; 60 to 120 seconds is typical.')); }
+        }
+        if (powerOn(e)) {
+            rows.push(field('Warm-up before a show (s)', input(p, 'warmupSec', 'number', { min: 0, max: 900 }), 'Turns it on this long before a scheduled show starts.'));
+            var res = el('div', { class: 'small mt-1', 'aria-live': 'polite' });
+            var go = function (a) {
+                res.textContent = 'Working\u2026';
+                whenSaved(function () {
+                    $.ajax({ url: API + 'power/' + encodeURIComponent(e.id) + '/' + a, method: 'POST', dataType: 'json', timeout: 35000 })
+                        .done(function (x) {
+                            res.textContent = x.error ? 'Didn\u2019t work: ' + x.error
+                                : [x.plug ? 'Plug ' + x.plug + '.' : '', x.projector ? 'Projector ' + x.projector + '.' : ''].join(' ').trim() || 'Done.';
+                        }).fail(function (x) { res.textContent = 'Failed (HTTP ' + x.status + ')'; });
+                });
+            };
+            rows.push(el('div', { class: 'col-12' }, [el('div', { class: 'd-flex flex-wrap gap-2' }, [
+                el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', on: { click: function () { go('off'); } } }, ['Turn off']),
+                el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', on: { click: function () { go('on'); } } }, ['Turn on']),
+                pj.enabled ? el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', on: { click: function () { go('check'); } } }, ['Check projector']) : null]),
+                el('div', { class: 'form-text', text: 'Works right away, even during a show. Turn off with PJLink only tells the projector to switch off; the plug stays on during a test.' }), res]));
+        }
+        return rows;
+    }
     function newElement(o) {
         var e = Object.assign({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: 'New element', kind: 'custom',
             models: [], host: { type: 'none' },
             health: { enabled: true, action: 'ask', actionChosen: false, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 5, onClear: 'auto' },
-            onOut: { switch: true, blackout: true, blackoutNow: false, allModels: true, offPresets: [], onPresets: [] } }, o || {});
+            onOut: { switch: true, blackout: true, blackoutNow: false, allModels: true, offPresets: [], onPresets: [] },
+            power: defaultPower() }, o || {});
         setOutMode(e, defaultOutMode(e));
         if (e.kind === 'item') { e.health.enabled = false; }
         return e;
@@ -974,6 +1080,7 @@
                 else if (e.kind === 'item') { facts.push('no models'); }
                 if (e.kind === 'item') { var mc0 = modelController(e); if (mc0) { facts.push(mc0.element && mc0.element.health.enabled ? 'watched via controller' : 'not watched'); } }
                 else if (e.host.type !== 'none') { facts.push(e.health.enabled ? 'checked' : 'check off'); }
+                if (powerOn(e)) { facts.push(e.power.type !== 'none' ? 'smart plug' : 'PJLink'); }
                 var by = takenOutBy(e);
                 c.appendChild(el('div', { class: 'small text-body-secondary mb-2' }, [el('span', { class: 'badge me-1 ' + k.cls, text: k.label }), k.tip]));
                 c.appendChild(el('div', { class: 'row g-2 mb-2' }, [field('Name', nameIn)]));
@@ -1004,6 +1111,11 @@
                         field('When it comes back, run', chips(oo.onPresets, markDirty))])]);
                 if (oo.offPresets.length || oo.onPresets.length) { more.open = true; }
                 c.appendChild(more);
+                var pwr = el('details', { class: 'mt-2' }, [el('summary', { class: 'small', text: 'Power: smart plug or projector' }),
+                    el('p', { class: 'small text-body-secondary mt-1 mb-1', text: 'Off while this element is out and on again when it comes back, switching on during the last song so it\u2019s warmed up. Outside show times B-Mode leaves it alone.' }),
+                    el('div', { class: 'row g-2' }, powerEditor(e, rerender))]);
+                if (powerOn(e)) { pwr.open = true; }
+                c.appendChild(pwr);
                 var d = collapsible(key, [
                     el('span', { class: 'badge ' + k.cls, text: k.label, title: k.tip }), nameText,
                     el('span', { class: 'small text-body-secondary', text: facts.join(' \u00b7 ') }),
@@ -1129,8 +1241,79 @@
         $('#fppBM_subCountShows').text(cfg.shows.length || '0');
     }
 
+    function tempParams(r) {
+        var p = r.params, out = [], low = r.type === 'temp_low', u = tempU();
+        var rer = function () { openState[itemKey('rule:', r)] = true; renderRules(); };
+        if (p.enter === undefined) { var d = tempDefaults(r.type); p.enter = d[0]; p.exit = d[1]; }
+        if (!p.source) { p.source = 'forecast'; }
+        if (!p.sensor) { p.sensor = { type: 'mqtt', unit: (cfg && cfg.tempUnit) || 'F', topic: '', url: '', path: '', entity: '', host: '', label: '' }; }
+        if (p.fallback === undefined) { p.fallback = true; }
+        if (!p.staleMin) { p.staleMin = 15; }
+        out.push(field((low ? 'Triggers at or below (' : 'Triggers at or above (') + u + ')', input(p, 'enter', 'number', { step: 'any' })));
+        out.push(field((low ? 'Clears above (' : 'Clears below (') + u + ')', input(p, 'exit', 'number', { step: 'any' }),
+            'A few degrees of margin so it doesn\u2019t flip back and forth.'));
+        var src = select(p, 'source', [['forecast', 'The forecast'], ['sensor', 'A sensor (for example in the projector box)']]);
+        src.addEventListener('change', rer);
+        out.push(field('Temperature from', src, p.source === 'forecast'
+            ? (low ? 'Coldest' : 'Hottest') + ' hour in the forecast during the show window.' : 'The current reading, checked while the show runs.'));
+        if (p.source !== 'sensor') { return out; }
+        var sn = p.sensor;
+        var st = select(sn, 'type', SENSOR_TYPES);
+        st.addEventListener('change', function () { if (sn.type === 'fpp') { sn.unit = 'C'; } rer(); });
+        out.push(field('Sensor', st));
+        var unitSel = function () { return field('Sensor reports in', select(sn, 'unit', [['F', '\u00b0F'], ['C', '\u00b0C']])); };
+        if (sn.type === 'mqtt') {
+            var mq = !!(last && last.mqttConfigured);
+            out.push(field('Topic', input(sn, 'topic', 'text', { maxlength: 200, placeholder: 'zigbee2mqtt/Projector box' }),
+                mq ? 'Uses the MQTT broker in FPP\u2019s settings.' : null));
+            if (!mq) {
+                out.push(el('div', { class: 'col-12 small text-warning-emphasis' }, [el('i', { class: 'fas fa-exclamation-triangle me-1' }),
+                    'FPP isn\u2019t connected to an MQTT broker yet. Set it up under ', el('a', { href: 'settings.php#settings-mqtt', text: 'FPP Settings \u2192 MQTT' }), '.']));
+            }
+            out.push(field('JSON field (optional)', input(sn, 'path', 'text', { maxlength: 100, placeholder: 'temperature' }),
+                'Leave blank if the message is just the number, or for common names like temperature.'));
+            out.push(unitSel());
+            out.push(field('Reading is too old after (min)', input(p, 'staleMin', 'number', { min: 2, max: 240 })));
+        } else if (sn.type === 'http') {
+            out.push(field('Web address', input(sn, 'url', 'url', { maxlength: 300, placeholder: 'http://192.168.1.80/status' }),
+                'Any local address that returns a number or JSON, such as a Shelly, Tasmota or ESPHome device.'));
+            out.push(field('JSON field (optional)', input(sn, 'path', 'text', { maxlength: 100, placeholder: 'ext_temperature.0.tC' }),
+                'Dots for nesting, numbers for lists. Leave blank for common names like temperature.'));
+            out.push(unitSel());
+        } else if (sn.type === 'ha') {
+            out.push(field('Sensor entity', input(sn, 'entity', 'text', { maxlength: 100, placeholder: 'sensor.projector_box_temperature' }),
+                'The unit comes from Home Assistant.'));
+            if (!cfg.haUrl || !cfg.haToken) {
+                out.push(el('div', { class: 'col-12 small text-warning-emphasis' }, [el('i', { class: 'fas fa-exclamation-triangle me-1' }),
+                    'Add your Home Assistant address and token under ',
+                    el('a', { href: '#settings', text: 'Settings \u2192 Home Assistant connection', on: { click: function (ev) { ev.preventDefault(); showTab('settings'); } } }), ' first.']));
+            }
+        } else if (sn.type === 'fpp') {
+            var lab = input(sn, 'label', 'text', { maxlength: 64, placeholder: 'CPU', list: 'fppBM_sl_' + itemKey('rule:', r).replace(/\W/g, '') });
+            var dl = el('datalist', { id: 'fppBM_sl_' + itemKey('rule:', r).replace(/\W/g, '') });
+            var found = el('div', { class: 'form-text' });
+            var find = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary mt-1', text: 'Find sensors', on: { click: function () {
+                found.textContent = 'Looking\u2026';
+                $.getJSON(API + 'fppSensors', { host: sn.host || '' }).done(function (x) {
+                    dl.textContent = '';
+                    (x.sensors || []).forEach(function (o) { dl.appendChild(el('option', { value: o.label })); });
+                    found.textContent = x.error ? 'Couldn\u2019t reach it: ' + x.error : ((x.sensors || []).length
+                        ? 'Found: ' + x.sensors.map(function (o) { return o.label + ' (' + o.formatted + ')'; }).join(', ') + '. Pick one in the box above.'
+                        : 'No temperature sensors reported. FPP lists the Pi\u2019s own temperature, and sensors such as a BME280 or DHT11 once set up.');
+                }).fail(function () { found.textContent = 'Couldn\u2019t ask FPP.'; });
+            } } });
+            out.push(field('FPP address (blank = this player)', input(sn, 'host', 'text', { maxlength: 253, placeholder: 'e.g. 192.168.1.70' }),
+                'Another FPP on the network, such as the Pi in the projector box.'));
+            out.push(el('div', { class: 'col-12 col-md-6 col-xl-4' }, [el('label', { class: 'form-label small mb-0', text: 'Sensor name' }), lab, dl, find, found]));
+        }
+        var fb = check(p, 'fallback', 'If the sensor stops reporting, use the forecast');
+        out.push(el('div', { class: 'col-12' }, [fb, el('div', { class: 'form-text', text: cfg.weatherEnabled ? 'You\u2019ll be notified when this happens.'
+            : 'Forecasts are off (below), so without a reading this trigger just waits.' })]));
+        return out;
+    }
     function ruleParams(r) {
         var p = r.params, out = [];
+        if (TEMP[r.type]) { return tempParams(r); }
         if (DEFAULTS[r.type]) {
             if (p.enter === undefined) { p.enter = DEFAULTS[r.type][0]; p.exit = DEFAULTS[r.type][1]; }
             out.push(field('Triggers at or above (' + UNITS[r.type] + ')', input(p, 'enter', 'number', { step: 'any', min: 0 })));
@@ -1151,13 +1334,19 @@
     function ruleStatus(r) {
         var s = (last && last.state && last.state.rules && last.state.rules[r.id]) || null;
         if (!s) { return 'Not checked yet'; }
-        var v = s.error ? 'Error: ' + s.error : (s.value === null || s.value === undefined ? '\u2014' : String(s.value));
+        var v = s.error && (s.value === null || s.value === undefined) ? 'Error: ' + s.error
+            : (s.value === null || s.value === undefined ? '\u2014' : String(s.value) + (TEMP[r.type] ? tempU() : '')) + (s.error ? ' (' + s.error + ')' : '');
         return (s.tripped ? 'TRIGGERED' + (s.ack ? ' (handled)' : '') + ' \u00b7 ' : 'OK \u00b7 ') + v + (s.lastCheck ? ' \u00b7 ' + hhmm(s.lastCheck) : '');
     }
 
-    var WHAT = { wind_gust: 'highest gust', wind_speed: 'highest sustained wind', rain_chance: 'highest chance of rain', snowfall: 'total snowfall' };
+    var WHAT = { wind_gust: 'highest gust', wind_speed: 'highest sustained wind', rain_chance: 'highest chance of rain', snowfall: 'total snowfall',
+        temp_low: 'coldest temperature', temp_high: 'hottest temperature' };
     function testText(r, x) {
-        var u = UNITS[r.type] ? (UNITS[r.type] === '%' ? '%' : ' ' + UNITS[r.type]) : '', when = '';
+        var u = TEMP[r.type] ? '\u00b0' + (x.unit || 'F') : (UNITS[r.type] ? (UNITS[r.type] === '%' ? '%' : ' ' + UNITS[r.type]) : ''), when = '';
+        if (TEMP[r.type] && x.source === 'sensor' && x.value !== null && x.value !== undefined) {
+            return (x.triggered ? 'Would trigger: ' : 'Would not trigger: ') + 'the sensor reads ' + x.value + u + '; this trigger fires at ' + x.enter + u +
+                (r.type === 'temp_low' ? ' or colder.' : ' or hotter.');
+        }
         if (x.window) { when = x.windowGuessed ? ' in the next 4 hours (no show scheduled soon)' : ' between ' + hhmm(x.window[0]) + ' and ' + hhmm(x.window[1]); }
         var t;
         if (x.triggered === null || x.triggered === undefined) { t = 'Could not tell'; }
@@ -1184,8 +1373,11 @@
             var reRule = function () { openState[rkey] = true; renderRules(); };
             var isWx = r.type !== 'warning_text';
             var test = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' },
-                [el('i', { class: 'fas ' + (isWx ? 'fa-cloud-sun-rain' : 'fa-search') }), isWx ? ' Check the forecast now' : ' Check FPP\u2019s warnings now']);
-            var testHelp = el('div', { class: 'form-text mt-1', text: isWx
+                [el('i', { class: 'fas ' + (TEMP[r.type] ? 'fa-thermometer-half' : (isWx ? 'fa-cloud-sun-rain' : 'fa-search')) }),
+                    TEMP[r.type] && r.params.source === 'sensor' ? ' Check the temperature now' : (isWx ? ' Check the forecast now' : ' Check FPP\u2019s warnings now')]);
+            var testHelp = el('div', { class: 'form-text mt-1', text: TEMP[r.type] && r.params.source === 'sensor'
+                ? 'Reads the sensor now and tells you whether this trigger would fire. It doesn\u2019t switch anything or send a notification.'
+                : isWx
                 ? 'Looks up the forecast for tonight\u2019s show window and tells you whether this trigger would fire. It doesn\u2019t switch anything or send a notification (use \u201cSend test notification\u201d in Notifications for that).'
                 : 'Looks at FPP\u2019s current warnings and tells you whether this trigger would fire. It doesn\u2019t switch anything or send a notification.' });
             var result = el('div', { class: 'small mt-1', 'aria-live': 'polite' });
@@ -1284,6 +1476,7 @@
     }
 
     function renderSettings(r) {
+        shownUnit = cfg.tempUnit || 'F';
         $('#fppBM [data-key]').each(function () {
             var k = this.getAttribute('data-key');
             if (this.type === 'checkbox') { this.checked = !!cfg[k]; } else { this.value = cfg[k]; }
@@ -2038,6 +2231,10 @@
             en.appendChild(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' }, [
                 el('span', { class: 'badge ' + (isOut ? (dark ? 'text-bg-dark' : 'text-bg-danger') : 'text-bg-success'), text: isOut ? (dark ? 'DARK' : 'OUT') : 'IN' }),
                 el('span', { text: e.name + (isOut ? ' \u2014 ' + out[e.id].join(', ') : '') }),
+                (s.power || {})[e.id] ? el('span', { class: 'small ' + ((s.power[e.id].status === 'error') ? 'text-danger' : 'text-body-secondary'),
+                    title: s.power[e.id].error || s.power[e.id].detail || '',
+                    text: 'power: ' + (s.power[e.id].status === 'cooling down' && s.power[e.id].until
+                        ? 'cooling down (plug off at ' + hhmm(s.power[e.id].until) + ')' : (s.power[e.id].status || s.power[e.id].want)) }) : null,
                 el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: isOut ? 'Bring back' : 'Take out',
                     on: { click: function () { sendCommand(isOut ? 'B-Mode - Return to A-Mode' : 'B-Mode - Enter B-Mode', ['Default', 'Manual', e.name], (isOut ? 'Bringing back ' : 'Taking out ') + e.name); } } }),
                 !isOut && e.host.type !== 'fpp_remote' && (e.kind === 'controller' || (e.models || []).length) ?
@@ -2199,7 +2396,9 @@
         ['wind_speed', 'fa-wind', 'Steady wind', 'Sustained wind speed in the forecast.', 'Steady wind'],
         ['rain_chance', 'fa-cloud-rain', 'Rain', 'Chance of rain during the show.', 'Rain'],
         ['snowfall', 'fa-snowflake', 'Snow', 'Snow expected during the show, such as snow on a projector lens.', 'Snow'],
-        ['nws_alert', 'fa-exclamation-triangle', 'Weather alert (US)', 'A National Weather Service warning or advisory for your location.', 'Weather alert']
+        ['nws_alert', 'fa-exclamation-triangle', 'Weather alert (US)', 'A National Weather Service warning or advisory for your location.', 'Weather alert'],
+        ['temp_low', 'fa-temperature-low', 'Too cold', 'From the forecast or a sensor, such as a projector that shouldn\u2019t run below a certain temperature.', 'Too cold'],
+        ['temp_high', 'fa-temperature-high', 'Too hot', 'From the forecast or a sensor, such as an enclosure that gets too warm.', 'Too hot']
     ];
     var WARNING_CHOICE = ['warning_text', 'fa-exclamation-circle', 'FPP warning', '', 'FPP warning'];
     function renderChooser() {
@@ -2215,7 +2414,7 @@
             row.appendChild(el('div', { class: 'col-12 col-sm-6 col-xl-4' }, [
                 el('button', { type: 'button', class: 'list-group-item list-group-item-action border rounded w-100 h-100 text-start p-2', on: { click: function () { addTrigger(c); } } }, [
                     el('div', { class: 'fw-semibold' }, [el('i', { class: 'fas ' + c[1] + ' me-2' }), c[2]]),
-                    el('div', { class: 'small text-body-secondary', text: c[3] + (wx && wxOff ? ' (Forecasts are off below.)' : '') })])]));
+                    el('div', { class: 'small text-body-secondary', text: c[3] + (wx && wxOff ? (TEMP[c[0]] ? ' (Forecasts are off below; a sensor still works.)' : ' (Forecasts are off below.)') : '') })])]));
         });
         box.appendChild(row);
     }
@@ -2332,7 +2531,20 @@
     $('#fppBM_runSetup').on('click', function () { startWizard(0); });
     $('#fppBM').on('change input', '#fppBM_notifyMqtt, #fppBM_notifyEmail, #fppBM_emailTo', function () { setTimeout(renderNotifyNotes, 0); });
     $('#fppBM').on('input', '[data-key]:not([type=number])', function () { markDirty(); });
+    // Switching °F/°C converts the temperature triggers' numbers so they mean the same thing.
+    var shownUnit = null;     // the unit the triggers' numbers are in (set when settings load)
+    $('#fppBM').on('change', '#fppBM_tempUnit', function () {
+        var to = this.value, from = shownUnit || 'F';
+        shownUnit = to;
+        if (to === from) { return; }
+        var conv = function (v) { return Math.round((to === 'C' ? (v - 32) * 5 / 9 : v * 9 / 5 + 32) * 10) / 10; };
+        (cfg.rules || []).forEach(function (r) {
+            if (TEMP[r.type] && r.params && r.params.enter !== undefined) { r.params.enter = conv(r.params.enter); r.params.exit = conv(r.params.exit); }
+        });
     $('#fppBM').on('change', '[data-key]', function () { markDirty(true); });
+        cfg.tempUnit = to;
+        renderRules();
+    });
     $('#fppBM_testNotify').on('click', function () {
         var b = $(this).prop('disabled', true);
         whenSaved(function () { $.ajax({ url: API + 'testnotify', method: 'POST', dataType: 'json', timeout: 70000 }).done(function (x) {

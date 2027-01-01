@@ -21,6 +21,8 @@ function getEndpointsfppBMode()
         array('method' => 'GET',  'endpoint' => 'elementNames', 'callback' => 'fppBMode_elementNames'),
         array('method' => 'GET',  'endpoint' => 'bModeNames', 'callback' => 'fppBMode_bModeNames'),
         array('method' => 'GET',  'endpoint' => 'darkNames', 'callback' => 'fppBMode_darkNames'),
+        array('method' => 'POST', 'endpoint' => 'power/:element/:action', 'callback' => 'fppBMode_powerTest'),
+        array('method' => 'GET',  'endpoint' => 'fppSensors', 'callback' => 'fppBMode_fppSensors'),
     );
 }
 
@@ -98,6 +100,9 @@ function fppBMode_status()
             }
         }
     }
+    if (is_array($config) && !empty($config['haToken'])) {
+        $config['haToken'] = '********';      // never sent to the browser
+    }
     return json(array(
         'config' => $config,
         'state' => fppBMode_readJson($p['data'] . '/state.json'),
@@ -165,6 +170,31 @@ function fppBMode_check()
     list($rc, $out) = fppBMode_python(array('check', $rule), null, 40);
     $j = json_decode($out, true);
     return json(is_array($j) ? $j : array('error' => 'Check failed (see the plugin log)'));
+}
+
+// POST /api/plugin/fpp-BMode/power/:element/:action  - test an element's plug / projector (on, off, check)
+function fppBMode_powerTest()
+{
+    $el = params('element');
+    $action = params('action');
+    if (!preg_match('/^[a-z0-9-]{1,48}$/', $el) || !in_array($action, array('on', 'off', 'check'), true)) {
+        return json(array('error' => 'Bad request'));
+    }
+    list($rc, $out) = fppBMode_python(array('powertest', $el, $action), null, 30);
+    $j = json_decode($out, true);
+    return json(is_array($j) ? $j : array('error' => 'Test failed (see the plugin log)'));
+}
+
+// GET /api/plugin/fpp-BMode/fppSensors?host=  - temperature sensors on this FPP or another one
+function fppBMode_fppSensors()
+{
+    $host = isset($_GET['host']) ? trim($_GET['host']) : '';
+    if ($host !== '' && !preg_match('/^[A-Za-z0-9.\-:\[\]]{1,253}$/', $host)) {
+        return json(array('error' => 'Bad address', 'sensors' => array()));
+    }
+    list($rc, $out) = fppBMode_python(array('fppsensors', $host), null, 15);
+    $j = json_decode($out, true);
+    return json(is_array($j) ? $j : array('error' => 'Could not read sensors', 'sensors' => array()));
 }
 
 // POST /api/plugin/fpp-BMode/testnotify

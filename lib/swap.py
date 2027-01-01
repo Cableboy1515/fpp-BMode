@@ -19,6 +19,7 @@ detached. Python standard library only.
 """
 
 import json
+import secrets
 import logging
 import math
 import os
@@ -508,10 +509,59 @@ def plan(cfg, info, src, dst):
     return t
 
 
+TOKEN_MASK = "********"
+
+
+def sync_power(cfg, s, info):
+    """Keep each element's smart plug / projector in step with it. Only acts on
+    a change of what it should be, so a plug you switch yourself stays put.
+
+      - out (applied)                       -> off
+      - out, but a return is armed          -> on now (warm-up during the rest of the song)
+      - in, while a show plays              -> on
+      - in, show about to start (monitor)   -> on, warm-up seconds early
+      - otherwise (no show)                 -> leave it alone"""
+    els = [e for e in cfg["elements"] if core.power_configured(e)]
+    pw = s.setdefault("power", {})
+    for k in [k for k in pw if k not in {e["id"] for e in els}]:
+        pw.pop(k)
+    jobs = []
+    if not els:
+        return jobs
+    applied = set(s.get("applied") or [])
+    pend = s.get("pending") or None
+    pend_req = set(pend.get("required") or []) if pend else None
+    will_out = set(core.expand_out(cfg, required(s))[0])
+    win = s.get("window")
+    for e in els:
+        eid = e["id"]
+        if eid in applied:
+            want = "on" if pend_req is not None and eid not in pend_req else "off"
+        elif info["playing"]:
+            want = "on"
+        elif win and eid not in will_out and win[0] - C.NOW() <= e["power"]["warmupSec"] + 30 and C.NOW() < win[1]:
+            want = "on"
+        else:
+            continue
+        st = pw.get(eid)
+        if st is None and want == "on":
+            pw[eid] = {"want": "on", "status": "on", "token": None}    # first look: assume it's on
+            continue
+        if st is None or st.get("want") != want:
+            token = secrets.token_hex(4)
+            pw[eid] = {"want": want, "token": token, "status": "turning " + want, "since": int(C.NOW())}
+            jobs.append((eid, want, token))
+            log.info("Power: %s -> %s", e["name"], want)
+    return jobs
+
+
 def finish(cfg, s, info):
     """Common tail: remember what we saw, publish state to Home Assistant."""
     s["seen"] = info["playlist"] if info["playing"] else ""
+    jobs = sync_power(cfg, s, info)
     C.save_state(s)
+    for eid, want, token in jobs:          # after saving: the job checks its token
+        C.spawn("powerjob", eid, want, token)
     notify.publish_state(cfg, s, info)
 
 
@@ -1102,6 +1152,15 @@ def main(argv):
             do_startup()
         elif a == "endwatch":
             do_endwatch()
+        elif a == "powerjob":
+            import power
+            power.run_job(arg(2), arg(3), arg(4))
+        elif a == "powertest":
+            import power
+            print(json.dumps(power.test(arg(2), arg(3))))
+        elif a == "fppsensors":
+            import sensors
+            print(json.dumps(sensors.fpp_sensor_list(arg(2, ""))))
         elif a == "monitor":
             import monitor
             monitor.run()
@@ -1124,9 +1183,12 @@ def main(argv):
         elif a == "save-config":
             # The page's settings, as JSON on stdin; normalised here so the
             # rules live in one place (swapcore.normalize_config).
-            cfg = core.normalize_config(json.loads(sys.stdin.read() or "{}"))
+            raw = json.loads(sys.stdin.read() or "{}")
+            if isinstance(raw, dict) and raw.get("haToken") == TOKEN_MASK:
+                raw["haToken"] = C.load_config()["haToken"]    # the page never sees the real token
+            cfg = core.normalize_config(raw)
             C.write_json(C.CONFIG_FILE, cfg)
-            print(json.dumps(cfg))
+            print(json.dumps(dict(cfg, haToken=TOKEN_MASK if cfg["haToken"] else "")))
             sys.stdout.flush()
             after_save(cfg, {"song": "song", "now": "now"}.get(arg(2, "")))
             ensure_monitor()

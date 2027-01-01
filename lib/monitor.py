@@ -31,6 +31,7 @@ import common as C
 import swapcore as core
 from common import log, note, NETERR
 import notify
+import sensors
 import swap
 
 UA = "(fpp-BMode plugin, https://github.com/Cableboy1515/fpp-BMode)"
@@ -157,8 +158,9 @@ def fetch_weather(cfg, force=False):
         return
     q = urllib.parse.urlencode({
         "latitude": loc[0], "longitude": loc[1],
-        "hourly": "wind_speed_10m,wind_gusts_10m,precipitation_probability,snowfall",
-        "wind_speed_unit": "mph", "precipitation_unit": "inch", "timeformat": "unixtime",
+        "hourly": "wind_speed_10m,wind_gusts_10m,precipitation_probability,snowfall,temperature_2m",
+        "wind_speed_unit": "mph", "precipitation_unit": "inch", "temperature_unit": "fahrenheit",
+        "timeformat": "unixtime",
         "forecast_days": 2})
     try:
         _, body = _get(OPEN_METEO + "?" + q, timeout=10, headers={"User-Agent": UA})
@@ -177,8 +179,45 @@ def fetch_weather(cfg, force=False):
     _weather["t"] = C.NOW()
 
 
-def check_weather(rule, window):
+def forecast_temp(cfg, rule, window):
+    """Coldest (or hottest) forecast temperature during the show, in the plugin's unit."""
+    h = _weather["data"]
+    if not h:
+        return None, _weather["err"] or "no forecast data"
+    vals = core.window_values(h.get("time"), h.get("temperature_2m"), window[0], window[1])
+    if not vals:
+        return None, "forecast does not cover the show window"
+    v = min(vals) if rule["type"] in core.LOW_RULES else max(vals)
+    return round(core.to_unit(v, "F", cfg["tempUnit"]), 1), None
+
+
+def check_temp(cfg, rule, window):
+    p = rule["params"]
+    if p["source"] == "sensor":
+        v, err = sensors.read(cfg, p["sensor"], p["staleMin"])
+        if v is not None:
+            return v, v, None
+        if p["fallback"] and cfg["weatherEnabled"]:
+            fv, ferr = forecast_temp(cfg, rule, window)
+            if fv is not None:
+                return fv, fv, "sensor: %s; using the forecast" % err
+            return None, None, "sensor: %s; forecast: %s" % (err, ferr)
+        return None, None, "sensor: %s" % err
+    v, err = forecast_temp(cfg, rule, window)
+    return v, v, err
+
+
+def needs_weather(cfg, rule):
+    """Does this rule use the forecast (directly or as a fallback)?"""
+    if rule["type"] in core.TEMP_RULES and rule["params"]["source"] == "sensor":
+        return rule["params"]["fallback"] and cfg["weatherEnabled"]
+    return core.RULE_TYPES[rule["type"]][0] == "weather"
+
+
+def check_weather(rule, window, cfg=None):
     t, p = rule["type"], rule["params"]
+    if t in core.TEMP_RULES:
+        return check_temp(cfg or C.load_config(), rule, window)
     if t == "nws_alert":
         if _weather["alerts"] is None:
             return None, None, _weather["err"] or "no alert data"
@@ -197,10 +236,10 @@ def check_weather(rule, window):
     return v, v, None       # numeric: the caller applies hysteresis
 
 
-def run_check(rule, info, window):
+def run_check(rule, info, window, cfg=None):
     kind = core.RULE_TYPES[rule["type"]][0]
     if kind == "weather":
-        return check_weather(rule, window)
+        return check_weather(rule, window, cfg)
     return check_device(rule, info)
 
 
@@ -208,7 +247,7 @@ def run_check(rule, info, window):
 # Rule state machine
 # --------------------------------------------------------------------------
 UNITS = {"wind_gust": " mph gusts", "wind_speed": " mph wind", "rain_chance": "% rain chance",
-         "snowfall": " in of snow"}
+         "snowfall": " in of snow", "temp_low": "\u00b0", "temp_high": "\u00b0"}
 
 
 def rule_elements(cfg, rule):
@@ -216,7 +255,10 @@ def rule_elements(cfg, rule):
 
 
 def describe(cfg, rule, value):
-    v = ("%s%s" % (value, UNITS.get(rule["type"], ""))) if value is not None else ""
+    u = UNITS.get(rule["type"], "")
+    if rule["type"] in core.TEMP_RULES:
+        u += cfg["tempUnit"]
+    v = ("%s%s" % (value, u)) if value is not None else ""
     return "%s%s" % (rule["name"], " (%s)" % v if v else "")
 
 
@@ -239,7 +281,8 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
         return
     tripped = bool(rs.get("tripped"))
     if rule["type"] in core.NUMERIC_RULES:
-        cond = core.numeric_trip(value, rule["params"]["enter"], rule["params"]["exit"], tripped)
+        cond = core.numeric_trip(value, rule["params"]["enter"], rule["params"]["exit"], tripped,
+                                 low=rule["type"] in core.LOW_RULES)
     elif core.RULE_TYPES[rule["type"]][0] == "device" and rule["type"] not in ("output_down", "warning_text"):
         # Our own device checks must fail a few times in a row. FPP's
         # "Cannot Ping" warning is already raised only after 3 failed pings.
@@ -322,14 +365,22 @@ def drop_orphans(cfg, s, changes):
 def tick(cfg, info, window):
     results = {}
     active = [r for r in core.all_rules(cfg) if r["enabled"]]
+    topics = [r["params"]["sensor"]["topic"] for r in active
+              if r["type"] in core.TEMP_RULES and r["params"]["source"] == "sensor"
+              and r["params"]["sensor"]["type"] == "mqtt" and r["params"]["sensor"]["topic"]]
+    try:
+        sensors.ensure_listener(topics)
+    except NETERR as e:
+        log.warning("MQTT sensor listener: %s", e)
     if window:
-        if cfg["weatherEnabled"] and any(core.RULE_TYPES[r["type"]][0] == "weather" for r in active):
+        if cfg["weatherEnabled"] and any(needs_weather(cfg, r) for r in active):
             fetch_weather(cfg)
         for r in active:
-            if core.RULE_TYPES[r["type"]][0] == "weather" and not cfg["weatherEnabled"]:
+            sensor_rule = r["type"] in core.TEMP_RULES and r["params"]["source"] == "sensor"
+            if core.RULE_TYPES[r["type"]][0] == "weather" and not cfg["weatherEnabled"] and not sensor_rule:
                 results[r["id"]] = (None, None, "weather is turned off")
                 continue
-            results[r["id"]] = run_check(r, info, window)
+            results[r["id"]] = run_check(r, info, window, cfg)
     with C.Lock():
         s = C.load_state()
         changes = []
@@ -398,16 +449,30 @@ def check_once(rule_id):
     info = C.status_info(C.get_status())
     window = compute_window(cfg, info, C.load_state())
     guessed = False
+    sensor_rule = rule["type"] in core.TEMP_RULES and rule["params"]["source"] == "sensor"
     if core.RULE_TYPES[rule["type"]][0] == "weather":
-        if not cfg["weatherEnabled"]:
+        if not cfg["weatherEnabled"] and not sensor_rule:
             return {"error": "Weather is turned off"}
         if not window:
             window = (C.NOW(), C.NOW() + 4 * 3600)
             guessed = True
-        fetch_weather(cfg, force=True)
-    cond, value, err = run_check(rule, info, window)
+        if needs_weather(cfg, rule):
+            fetch_weather(cfg, force=True)
+    if sensor_rule:                         # the Test button reads the sensor directly
+        p = rule["params"]
+        v, serr = sensors.read(cfg, p["sensor"], p["staleMin"], once=True)
+        if v is not None:
+            cond, value, err = v, v, None
+        else:
+            cond, value, err = check_temp(dict(cfg), dict(rule, params=dict(p, source="forecast")), window) \
+                if p["fallback"] and cfg["weatherEnabled"] else (None, None, None)
+            err = "sensor: %s%s" % (serr, "; using the forecast" if value is not None else "")
+    else:
+        cond, value, err = run_check(rule, info, window, cfg)
     if rule["type"] in core.NUMERIC_RULES and value is not None:
-        cond = value >= rule["params"]["enter"]
+        cond = value <= rule["params"]["enter"] if rule["type"] in core.LOW_RULES else value >= rule["params"]["enter"]
     return {"rule": rule["name"], "triggered": cond, "value": value, "error": err,
             "enter": rule["params"].get("enter") if rule["type"] in core.NUMERIC_RULES else None,
+            "unit": cfg["tempUnit"] if rule["type"] in core.TEMP_RULES else None,
+            "source": ("sensor" if sensor_rule and err is None else "forecast") if rule["type"] in core.TEMP_RULES else None,
             "window": [int(window[0]), int(window[1])] if window else None, "windowGuessed": guessed}

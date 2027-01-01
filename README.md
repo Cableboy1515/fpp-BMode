@@ -96,6 +96,16 @@ cleared, it returns to A-Mode, always at a song boundary.
   - Forecast wind gusts, sustained wind, chance of rain or snowfall during the
     show window (Open-Meteo)
   - NWS alerts (US)
+  - **Temperature too cold or too hot**, in °F or °C, from the forecast
+    (coldest or hottest hour of the show) or a sensor:
+    - an MQTT topic (Zigbee2MQTT, ESPHome, Tasmota, Shelly), read through the
+      broker in FPP's MQTT settings
+    - a local web address that returns a number or JSON (Shelly, Tasmota, ESPHome)
+    - a Home Assistant sensor
+    - one of FPP's own sensors, on this player or another FPP (for example the
+      Pi in a projector box)
+
+    If the sensor stops reporting, it can fall back to the forecast and tell you.
   - Any FPP warning text
   - Each element's offline check (see above)
 - **Per trigger:**
@@ -120,6 +130,16 @@ cleared, it returns to A-Mode, always at a song boundary.
 - **Manual control always wins.** A manual return holds until the trigger
   clears and trips again. You can also take out or bring back single elements
   from the page, a GPIO button or Home Assistant.
+- **Power: smart plugs and projectors.** An element can switch a smart plug off
+  while it's out and on again when it comes back, without Home Assistant:
+  Shelly (Gen 1 and Gen 2+), Tasmota, ESPHome, an MQTT message through FPP
+  (Zigbee2MQTT and others), a Home Assistant switch, or custom web addresses.
+  For projectors, B-Mode can send a **PJLink** power-off first and wait for the
+  lamp's cool-down before cutting the plug. Coming back, it switches on during
+  the last song, so the projector has warmed up by the time it's needed, and
+  before a scheduled show by a warm-up time you set. Outside show times it
+  leaves plugs alone, and a plug you switch yourself stays as you left it.
+  Kasa, Tuya, Govee and Wyze plugs work through Home Assistant.
 - **Dry run:** watch what would happen for a few nights before letting it act.
 - **History, test buttons, schedule-end enforcement, and recovery after an
   fppd restart** (overlay states are re-applied).
@@ -165,7 +185,9 @@ the schedule's end time and stop type and enforces them itself.
 - Weather is off until you turn it on. It then sends this player's approximate
   location (FPP's Latitude/Longitude settings) to `api.open-meteo.com`, and to
   `api.weather.gov` for NWS alerts. Notifications go only to your own MQTT
-  broker and email server. The history is kept on the player for 90 days and
+  broker and email server. Sensors, plugs and projectors are reached on your
+  local network. The Home Assistant token is stored on the player and is never
+  sent back to the browser. The history is kept on the player for 90 days and
   can be cleared from the page.
 
 Files:

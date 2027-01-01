@@ -215,13 +215,23 @@ def choose_variant(show, required):
             "masked": sorted(required - set(best["omits"]))}
 
 
-def numeric_trip(value, enter, exit_, tripped):
-    """Hysteresis: trips at value >= enter, clears only below exit_."""
+def numeric_trip(value, enter, exit_, tripped, low=False):
+    """Hysteresis: trips at value >= enter, clears only below exit_.
+    With low: trips at value <= enter, clears only above exit_."""
     if value is None:
         return tripped
+    if low:
+        return value <= exit_ if tripped else value <= enter
     if tripped:
         return value >= exit_
     return value >= enter
+
+
+def to_unit(v, src, dst):
+    """Convert a temperature between 'F' and 'C'."""
+    if v is None or src == dst:
+        return v
+    return round((v - 32) * 5 / 9, 1) if dst == "C" else round(v * 9 / 5 + 32, 1)
 
 
 def window_values(times, values, start, end):
@@ -242,6 +252,8 @@ RULE_TYPES = {
     "rain_chance": ("weather", "Forecast chance of rain (%)"),
     "snowfall": ("weather", "Forecast snowfall during the show (in)"),
     "nws_alert": ("weather", "NWS alert in effect (US)"),
+    "temp_low": ("weather", "Temperature too cold"),
+    "temp_high": ("weather", "Temperature too hot"),
     "warning_text": ("device", "FPP warning contains text"),
     # Element health checks (built from each element's hardware link):
     "output_down": ("device", "FPP output controller unreachable"),
@@ -251,13 +263,18 @@ RULE_TYPES = {
     "fpp_remote": ("device", "Remote FPP player offline"),
     "wled": ("device", "WLED device offline"),
 }
-CONDITION_TYPES = ("wind_gust", "wind_speed", "rain_chance", "snowfall", "nws_alert", "warning_text")
+CONDITION_TYPES = ("wind_gust", "wind_speed", "rain_chance", "snowfall", "nws_alert", "temp_low", "temp_high",
+                   "warning_text")
 HOST_TYPES = ("none", "fpp_output", "fpp_remote", "wled", "ping", "tcp", "http")
 ELEMENT_KINDS = ("controller", "item", "custom")
 CONFIG_VERSION = 2
-NUMERIC_RULES = ("wind_gust", "wind_speed", "rain_chance", "snowfall")
+NUMERIC_RULES = ("wind_gust", "wind_speed", "rain_chance", "snowfall", "temp_low", "temp_high")
 NUMERIC_DEFAULTS = {"wind_gust": (30, 22), "wind_speed": (20, 15), "rain_chance": (70, 40),
-                    "snowfall": (2, 0.5)}
+                    "snowfall": (2, 0.5), "temp_low": (40, 45), "temp_high": (95, 90)}
+TEMP_RULES = ("temp_low", "temp_high")
+LOW_RULES = ("temp_low",)          # trip when the value falls to or below the threshold
+SENSOR_TYPES = ("mqtt", "http", "ha", "fpp")
+POWER_TYPES = ("none", "shelly1", "shelly2", "tasmota", "esphome", "mqtt", "ha", "url")
 
 
 def slug(text):
@@ -307,6 +324,9 @@ DEFAULT_CONFIG = {
     "notifyEmail": True,     # email (through FPP's Email settings) is the main channel
     "emailTo": "",
     "setupDone": False,      # first-run wizard finished or skipped
+    "tempUnit": "F",
+    "haUrl": "",             # Home Assistant, for HA sensors and switches (not notifications)
+    "haToken": "",
 }
 
 
@@ -376,7 +396,70 @@ def normalize_element(e, ids):
             "offPresets": _names(oo.get("offPresets")),
             "onPresets": _names(oo.get("onPresets")),
         },
+        "power": normalize_power(e.get("power")),
     }
+
+
+def _url(v):
+    v = str(v or "").strip()
+    return v if re.match(r"^https?://[^\s]+$", v) and len(v) <= 300 else ""
+
+
+def normalize_power(p):
+    """A smart plug (and optionally a PJLink projector) that follows the element:
+    off while it's out, on when it's back."""
+    p = p if isinstance(p, dict) else {}
+    t = p.get("type") if p.get("type") in POWER_TYPES else "none"
+    out = {"type": t}
+    if t in ("shelly1", "shelly2", "tasmota", "esphome"):
+        host = str(p.get("host") or "").strip()
+        if not HOST_RE.match(host):
+            out = {"type": "none"}
+        else:
+            out["host"] = host
+            if t == "esphome":
+                sid = re.sub(r"[^a-z0-9_]", "", str(p.get("switchId") or "").lower())[:64]
+                out["switchId"] = sid or "relay"
+            elif t == "tasmota":
+                out["channel"] = _int(p.get("channel"), 1, 8, 1)
+            else:
+                out["channel"] = _int(p.get("channel"), 0, 8, 0)
+    elif t == "mqtt":
+        topic = str(p.get("topic") or "").strip()[:200]
+        if not topic or any(c in topic for c in "#+"):
+            out = {"type": "none"}
+        else:
+            out.update(topic=topic, onPayload=str(p.get("onPayload") if p.get("onPayload") is not None else "ON")[:100],
+                       offPayload=str(p.get("offPayload") if p.get("offPayload") is not None else "OFF")[:100])
+    elif t == "ha":
+        ent = str(p.get("entity") or "").strip().lower()
+        if not re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", ent):
+            out = {"type": "none"}
+        else:
+            out["entity"] = ent
+    elif t == "url":
+        on, off = _url(p.get("onUrl")), _url(p.get("offUrl"))
+        if not on or not off:
+            out = {"type": "none"}
+        else:
+            out.update(onUrl=on, offUrl=off, method="POST" if p.get("method") == "POST" else "GET")
+    pj = p.get("pjlink") if isinstance(p.get("pjlink"), dict) else {}
+    pjh = str(pj.get("host") or "").strip()
+    ok = bool(HOST_RE.match(pjh))
+    out["pjlink"] = {
+        "enabled": bool(pj.get("enabled")) and ok,
+        "host": pjh if ok else "",
+        "password": str(pj.get("password") or "")[:32],
+        # Lamp projectors run their fan after switching off: wait before cutting power.
+        "cooldownSec": _int(pj.get("cooldownSec"), 0, 900, 90),
+    }
+    out["warmupSec"] = _int(p.get("warmupSec"), 0, 900, 60)
+    return out
+
+
+def power_configured(e):
+    p = e.get("power") or {}
+    return p.get("type", "none") != "none" or bool((p.get("pjlink") or {}).get("enabled"))
 
 
 HOST_TO_RULE = {"fpp_output": "output_down", "fpp_remote": "fpp_remote", "wled": "wled",
@@ -473,13 +556,40 @@ def map_models_to_controllers(models, outputs):
     return res
 
 
+def normalize_sensor(x):
+    """Where a temperature reading comes from."""
+    x = x if isinstance(x, dict) else {}
+    t = x.get("type") if x.get("type") in SENSOR_TYPES else "mqtt"
+    host = str(x.get("host") or "").strip()
+    unit = x.get("unit") if x.get("unit") in ("F", "C") else ("C" if t == "fpp" else "F")
+    return {
+        "type": t,
+        "topic": str(x.get("topic") or "").strip()[:200],            # mqtt
+        "url": _url(x.get("url")),                                   # http
+        "path": str(x.get("path") or "").strip()[:100],              # JSON field, e.g. temperature or ext.0.tC
+        "entity": str(x.get("entity") or "").strip().lower()[:100],  # ha
+        "host": host if HOST_RE.match(host) else "",                 # fpp: "" = this player
+        "label": str(x.get("label") or "").strip()[:64],             # fpp sensor label
+        "unit": "C" if t == "fpp" else unit,                         # FPP reports Celsius
+    }
+
+
 def normalize_rule(r, element_ids, used_ids):
     if not isinstance(r, dict) or r.get("type") not in CONDITION_TYPES:
         return None
     t = r["type"]
     p = r.get("params") if isinstance(r.get("params"), dict) else {}
     params = {}
-    if t in NUMERIC_RULES:
+    if t in TEMP_RULES:
+        d_enter, d_exit = NUMERIC_DEFAULTS[t]
+        params["enter"] = _num(p.get("enter"), -60, 160, d_enter)
+        ex = _num(p.get("exit"), -60, 160, d_exit)
+        params["exit"] = max(params["enter"], ex) if t in LOW_RULES else min(params["enter"], ex)
+        params["source"] = "sensor" if p.get("source") == "sensor" else "forecast"
+        params["sensor"] = normalize_sensor(p.get("sensor"))
+        params["fallback"] = bool(p.get("fallback", True))
+        params["staleMin"] = _int(p.get("staleMin"), 2, 240, 15)
+    elif t in NUMERIC_RULES:
         d_enter, d_exit = NUMERIC_DEFAULTS[t]
         hi = 100 if t == "rain_chance" else 200
         params["enter"] = _num(p.get("enter"), 0, hi, d_enter)
@@ -540,6 +650,9 @@ def normalize_config(cfg):
     for k in ("fadeAudio", "fadeLights", "fadeIn", "carryOver", "enforceScheduleEnd", "dryRun",
               "weatherEnabled", "notifyMqtt", "notifyEmail", "setupDone"):
         c[k] = bool(c[k])
+    c["tempUnit"] = "C" if c["tempUnit"] == "C" else "F"
+    c["haUrl"] = _url(c["haUrl"]).rstrip("/")
+    c["haToken"] = str(c["haToken"] or "").strip()[:400]
     c["emailTo"] = str(c["emailTo"] or "").strip()[:200]
     if c["emailTo"] and not re.fullmatch(r"[^\s,@]+@[^\s,@]+(\s*,\s*[^\s,@]+@[^\s,@]+)*", c["emailTo"]):
         c["emailTo"] = ""
