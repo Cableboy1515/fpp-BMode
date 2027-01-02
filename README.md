@@ -69,15 +69,17 @@ Add them from what FPP already knows:
 
 ### What happens when it's out
 
-- **Black it out (keep the show playing).** The playlist carries on and only its
+- **Keep the playlist, black it out.** The playlist carries on and only its
   models go dark. FPP's overlay keeps sending data along the string, so pixels
   further down still light up: take down the mega tree and the arches after it
   keep running. This is the default for models.
-- **Switch to a B-Mode playlist** and black out anything it doesn't cover. This
-  is the default for controllers. If a controller is out, every model FPP maps
+- **Switch playlists, and black it out if needed:** play a B-Mode playlist that
+  leaves it out, or black out its pixels if none does. This is the default for
+  controllers. If a controller is out, every model FPP maps
   to it is out too (looked up from FPP's channel outputs at the time, so models
   added later are included).
-- **Switch playlists only.** This is the default for remote players and for
+- **Switch playlists, never black it out:** if no B-Mode playlist leaves it out,
+  it keeps playing as normal. This is the default for remote players and for
   anything without models.
 
 Blackouts start at the end of the current song by default, or right away if you

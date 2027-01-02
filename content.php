@@ -1005,9 +1005,9 @@
     // Offline check settings (edited on the Triggers tab).
     // "When it's out": black it out / switch playlists / switch only (stored as onOut.switch + onOut.blackout).
     var OUT_MODES = [
-        ['black', 'Black it out (keep the show playing)', 'The playlist carries on; only its pixels go dark. Pixels further down the same string keep their data.'],
-        ['switch', 'Switch to a B-Mode playlist', 'Plays the B-Mode playlist that leaves it out. Anything that playlist still uses is blacked out.'],
-        ['switchOnly', 'Switch playlists only', 'Plays the B-Mode playlist that leaves it out, without blacking anything out.']];
+        ['black', 'Keep the playlist, black it out', 'The show keeps playing; only its pixels go dark. Pixels further down the same string keep their data.'],
+        ['switch', 'Switch playlists, and black it out if needed', 'Plays a B-Mode playlist that leaves it out. If none does, its pixels are blacked out instead.'],
+        ['switchOnly', 'Switch playlists, never black it out', 'Plays a B-Mode playlist that leaves it out. If none does, it keeps playing as normal.']];
     function outMode(e) { return !e.onOut.switch ? 'black' : (e.onOut.blackout ? 'switch' : 'switchOnly'); }
     function setOutMode(e, m) { e.onOut.switch = m !== 'black'; e.onOut.blackout = m !== 'switchOnly'; }
     function defaultOutMode(e) {
@@ -1028,7 +1028,7 @@
             r.checked = cur === m[0]; r.disabled = off;
             r.addEventListener('change', function () { setOutMode(e, m[0]); markDirty(true); rerender(); });
             box.appendChild(el('div', { class: 'form-check mb-1' }, [r, el('label', { class: 'form-check-label' + (off ? ' text-body-secondary' : ''), for: id }, [m[1],
-                cur === m[0] ? el('div', { class: 'small text-body-secondary', text: m[2] }) : null])]));
+                el('div', { class: 'small text-body-secondary', text: m[2] })])]));
         });
         if (isRemote) { box.appendChild(el('div', { class: 'small text-body-secondary', text: 'Its lights go dark with it. To darken it while it\u2019s still running (snow on a projector lens, say), add an extra action below, such as a smart plug or a command.' })); }
         else if (!canBlack) { box.appendChild(el('div', { class: 'small text-body-secondary', text: 'To black it out instead, link its FPP models.' })); }
