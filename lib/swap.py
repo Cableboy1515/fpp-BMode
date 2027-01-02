@@ -380,6 +380,15 @@ def settle(s, playlist, req):
     s["settled"] = {"sources": json.loads(json.dumps(s["sources"])), "playlist": playlist}
 
 
+QUIET = False          # set by the monitor for quiet (time-of-day) changes
+
+
+def tell(cfg, msg):
+    """Mode-change notification, unless the change came from a quiet trigger."""
+    if not QUIET:
+        notify.send(cfg, "B-Mode", msg)
+
+
 def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     """Make the show match the required set of out elements."""
     timing = timing or cfg["defaultTiming"]
@@ -425,13 +434,13 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
                              if target["masked"] else "")
                     msg = "%s%s: when this song ends.%s" % (mode_label(cfg, req), reason, extra)
                     note(s, msg, "mode")
-                    notify.send(cfg, "B-Mode", msg)
+                    tell(cfg, msg)
                     return
             run_actions(now + at)
             extra = (" Masked by presets: %s." % ", ".join(element_names(cfg, target["masked"]))
                      if target["masked"] else "")
             note(s, "%s%s.%s" % (mode_label(cfg, req), reason, extra), "mode")
-            notify.send(cfg, "B-Mode", "%s%s.%s" % (mode_label(cfg, req), reason, extra))
+            tell(cfg, "%s%s.%s" % (mode_label(cfg, req), reason, extra))
         elif p:
             disarm(s)
         settle(s, cur["playlist"], req)
@@ -466,7 +475,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
         s["pending"] = None
         msg = "Show started in %s: playing %s.%s" % (mode_label(cfg, req), target["playlist"], masked)
         note(s, msg, "mode")
-        notify.send(cfg, "B-Mode", msg)
+        tell(cfg, msg)
         return
     if timing == "song":
         C.save_playlist(core.handoff_playlist(C.HANDOFF, presets, target["playlist"], t["row"],
@@ -479,7 +488,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
         msg = "%s%s: switching to %s at '%s' when this song ends.%s" % (
             mode_label(cfg, req), reason, target["playlist"], label, masked)
         note(s, msg, "mode")
-        notify.send(cfg, "B-Mode", msg)
+        tell(cfg, msg)
         return
     saved = fade_out(cfg, s, info)
     try:
@@ -496,7 +505,7 @@ def reconcile(cfg, s, info, timing=None, reason="", fresh_ok=False):
     settle(s, target["playlist"], req)
     msg = "%s%s: now playing %s at '%s'.%s" % (mode_label(cfg, req), reason, target["playlist"], label, masked)
     note(s, msg, "mode")
-    notify.send(cfg, "B-Mode", msg)
+    tell(cfg, msg)
 
 
 def plan(cfg, info, src, dst):
@@ -581,6 +590,27 @@ def start_grace(cfg, s, why):
         return
     s["grace"] = {"until": until, "why": why, "seen": []}
     log.info("Startup grace until %s (%s)", time.strftime("%H:%M:%S", time.localtime(until)), why)
+
+
+def do_skip(rid, on="on"):
+    """Skip tonight (or undo it) for a time-of-day trigger."""
+    import datetime
+    with C.Lock():
+        cfg = C.load_config()
+        r = next((x for x in cfg["rules"] if x["id"] == rid and x["type"] == "time_window"), None)
+        if not r:
+            print(json.dumps({"error": "No such time trigger"}))
+            return
+        night = core.show_night(datetime.datetime.fromtimestamp(C.NOW())).isoformat()
+        r["params"]["skip"] = night if on == "on" else ""
+        cfg = core.normalize_config(cfg)
+        C.write_json(C.CONFIG_FILE, cfg)
+        s = C.load_state()
+        msg = ("Skipping '%s' tonight" if on == "on" else "'%s' is back on for tonight") % r["name"]
+        C.history("manual", msg)
+        note(s, msg + ".", "mode")
+        C.save_state(s)
+    print(json.dumps({"ok": True, "skip": r["params"]["skip"]}))
 
 
 def close_questions(s, why):
@@ -1188,6 +1218,8 @@ def main(argv):
             do_startup()
         elif a == "endwatch":
             do_endwatch()
+        elif a == "skip":
+            do_skip(arg(2), arg(3, "on"))
         elif a == "powerjob":
             import power
             power.run_job(arg(2), arg(3), arg(4))

@@ -253,6 +253,22 @@
       <div id="fppBM_warnRules"></div>
     </div>
   </details>
+  <!-- ===== Time of day ===== -->
+  <details class="card mb-3" data-sec="time" open>
+    <summary class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> Time of day <span class="badge text-bg-secondary ms-1" id="fppBM_countTime"></span></h2>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-link" data-expand="fppBM_timeRules">Expand all</button>
+        <button type="button" class="btn btn-sm btn-link" data-collapse="fppBM_timeRules">Collapse all</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="fppBM_addTime"><i class="fas fa-plus"></i> Add</button>
+      </div>
+    </summary>
+    <div class="card-body">
+      <p class="small text-body-secondary">Take elements out at set hours while the show keeps running, such as floods off after 10 PM for the neighbors.
+        It happens at the end of a song, doesn&rsquo;t notify you unless you ask, and comes back on its own.</p>
+      <div id="fppBM_timeRules"></div>
+    </div>
+  </details>
 
   <details class="card mb-3" data-sec="when" open>
     <summary class="card-header"><h2 class="h5 mb-0"><i class="fas fa-chevron-right fppBM-chev"></i> When to check</h2></summary>
@@ -438,8 +454,85 @@
     var RULE_TYPES = {
         wind_gust: 'Forecast wind gusts', wind_speed: 'Forecast sustained wind', rain_chance: 'Forecast chance of rain',
         snowfall: 'Forecast snowfall', nws_alert: 'NWS alert (US)', temp_low: 'Temperature too cold', temp_high: 'Temperature too hot',
-        warning_text: 'FPP warning contains text'
+        warning_text: 'FPP warning contains text', time_window: 'Time of day'
     };
+    function ruleSec(t) { return t === 'warning_text' ? 'warn' : (t === 'time_window' ? 'time' : 'wx'); }
+    var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function clock(hhmm) {
+        if (!hhmm) { return ''; }
+        var h = +hhmm.split(':')[0], m = hhmm.split(':')[1];
+        return ((h % 12) || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM');
+    }
+    function md(s) { var p = s.split('-'); return MONTHS[+p[0] - 1] + ' ' + (+p[1]); }
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+    function isoDate(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+    // Mirrors swapcore.time_state: the evening a moment belongs to, and whether the trigger applies.
+    function showNight(now) { var d = new Date(now); if (d.getHours() < 12) { d.setDate(d.getDate() - 1); } return d; }
+    function timeTonight(r, now) {
+        var p = r.params, night = showNight(now), wd = (night.getDay() + 6) % 7;
+        var key = pad2(night.getMonth() + 1) + '-' + pad2(night.getDate());
+        var res = { night: night, skipped: p.skip === isoDate(night), applies: true, why: '' };
+        if ((p.days || []).indexOf(wd) < 0) { res.applies = false; res.why = 'not on ' + DAYS[wd]; }
+        else if ((p.exclude || []).indexOf(key) >= 0) { res.applies = false; res.why = md(key) + ' is excluded'; }
+        var d = new Date(now), m = d.getHours() * 60 + d.getMinutes(), st = toMin(p.start), en = p.end ? toMin(p.end) : null;
+        res.active = res.applies && !res.skipped && (en !== null && en > st ? (m >= st && m < en)
+            : (m >= st || m < (en !== null ? en : (st >= 720 ? 720 : 0))));
+        return res;
+    }
+    function toMin(hhmm) { var x = (hhmm || '0:0').split(':'); return (+x[0]) * 60 + (+x[1]); }
+    function skipTonight(r, on, after) {
+        $.ajax({ url: API + 'skip/' + encodeURIComponent(r.id) + '/' + (on ? 'on' : 'off'), method: 'POST', dataType: 'json', timeout: 20000 })
+            .done(function (x) {
+                if (x.error) { $.jGrowl(x.error, { themeState: 'danger' }); return; }
+                r.params.skip = x.skip;           // keep the page in step so autosave doesn't undo it
+                $.jGrowl(on ? 'Skipping \u201c' + r.name + '\u201d tonight.' : '\u201c' + r.name + '\u201d is back on for tonight.');
+                if (after) { after(); }
+                refresh();
+            }).fail(function (x) { $.jGrowl('Couldn\u2019t change it (HTTP ' + x.status + ')', { themeState: 'danger' }); });
+    }
+    function timeParams(r) {
+        var p = r.params, out = [], rer = function () { openState[itemKey('rule:', r)] = true; renderRules(); };
+        if (!p.start) { p.start = '22:00'; }
+        if (p.end === undefined) { p.end = ''; }
+        if (!p.days) { p.days = [0, 1, 2, 3, 4, 5, 6]; }
+        if (!p.exclude) { p.exclude = []; }
+        out.push(field('From', input(p, 'start', 'time', {})));
+        var u = { mode: p.end ? 'time' : 'show' };
+        var us = select(u, 'mode', [['show', 'Until the show ends'], ['time', 'Until a set time']]);
+        us.addEventListener('change', function () { p.end = u.mode === 'time' ? (p.end || '23:00') : ''; markDirty(true); rer(); });
+        out.push(field('Until', us));
+        if (p.end) { out.push(field('Until this time', input(p, 'end', 'time', {}), 'Past midnight is fine, such as 1:00 AM.')); }
+        var days = el('div', { class: 'd-flex flex-wrap gap-1', role: 'group', 'aria-label': 'Days' });
+        DAYS.forEach(function (d, i) {
+            var on = p.days.indexOf(i) >= 0;
+            days.appendChild(el('button', { type: 'button', class: 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-outline-secondary'), 'aria-pressed': on ? 'true' : 'false', text: d,
+                on: { click: function () {
+                    if (on) { p.days = p.days.filter(function (x) { return x !== i; }); } else { p.days = p.days.concat([i]).sort(); }
+                    markDirty(true); rer();
+                } } }));
+        });
+        out.push(el('div', { class: 'col-12' }, [el('div', { class: 'small mb-1', text: 'On these nights' }), days,
+            el('div', { class: 'form-text', text: 'After midnight counts as the night before, so Friday covers early Saturday morning too.' })]));
+        var chipsBox = el('div', { class: 'd-flex flex-wrap gap-1 align-items-center' });
+        p.exclude.slice().sort().forEach(function (x) {
+            chipsBox.appendChild(el('span', { class: 'badge text-bg-light border d-inline-flex align-items-center gap-1', style: 'text-transform:none;font-size:.85rem' }, [md(x),
+                el('button', { type: 'button', class: 'btn-close', style: 'font-size:.55rem', 'aria-label': 'Remove ' + md(x), on: { click: function () {
+                    p.exclude = p.exclude.filter(function (y) { return y !== x; }); markDirty(true); rer(); } } })]));
+        });
+        var dIn = el('input', { type: 'date', class: 'form-control form-control-sm', style: 'width:auto', 'aria-label': 'Add an excluded date' });
+        dIn.addEventListener('change', function () {
+            if (!dIn.value) { return; }
+            var k = dIn.value.slice(5);
+            if (p.exclude.indexOf(k) < 0) { p.exclude = p.exclude.concat([k]); markDirty(true); }
+            rer();
+        });
+        chipsBox.appendChild(el('span', { class: 'small text-body-secondary ms-1', text: 'Add:' }));
+        chipsBox.appendChild(dIn);
+        out.push(el('div', { class: 'col-12' }, [el('div', { class: 'small mb-1', text: 'Except on these dates' }), chipsBox,
+            el('div', { class: 'form-text', text: 'Every year, such as Dec 24 or Dec 31. Use Skip tonight for a one-off.' })]));
+        return out;
+    }
     var TEMP = { temp_low: true, temp_high: true };
     function tempU() { return '\u00b0' + ((cfg && cfg.tempUnit) || 'F'); }
     function tempDefaults(t) {
@@ -1401,14 +1494,16 @@
         return t + (x.error ? ' ' + x.error : '');
     }
     function renderRules() {
-        var wxBox = document.getElementById('fppBM_rules'), warnBox = document.getElementById('fppBM_warnRules');
-        wxBox.textContent = ''; warnBox.textContent = '';
-        var nWx = 0, nWarn = 0;
+        var wxBox = document.getElementById('fppBM_rules'), warnBox = document.getElementById('fppBM_warnRules'), timeBox = document.getElementById('fppBM_timeRules');
+        wxBox.textContent = ''; warnBox.textContent = ''; timeBox.textContent = '';
+        var nWx = 0, nWarn = 0, nTime = 0;
         cfg.rules.forEach(function (r, idx) {
-            var box = r.type === 'warning_text' ? warnBox : wxBox;
-            if (r.type === 'warning_text') { nWarn++; } else { nWx++; }
+            var sec = ruleSec(r.type);
+            var box = sec === 'warn' ? warnBox : (sec === 'time' ? timeBox : wxBox);
+            if (sec === 'warn') { nWarn++; } else if (sec === 'time') { nTime++; } else { nWx++; }
+            if (sec === 'time') { renderTimeRule(r, idx, box); return; }
             // The kind can change within its section (weather kinds, or FPP warning).
-            var kinds = Object.keys(RULE_TYPES).filter(function (k) { return (k === 'warning_text') === (r.type === 'warning_text'); });
+            var kinds = Object.keys(RULE_TYPES).filter(function (k) { return ruleSec(k) === sec; });
             var typeSel = select(r, 'type', kinds.map(function (k) { return [k, RULE_TYPES[k]]; }));
             var rkey = itemKey('rule:', r);
             typeSel.addEventListener('change', function () { r.params = {}; openState[rkey] = true; renderRules(); });
@@ -1478,8 +1573,50 @@
         });
         if (!nWx) { wxBox.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No weather triggers yet. Use Add to watch for wind, rain, snow or a weather alert.' })); }
         if (!nWarn) { warnBox.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No FPP warning triggers yet.' })); }
+        if (!nTime) { timeBox.appendChild(el('p', { class: 'small text-body-secondary mb-0', text: 'No time triggers yet.' })); }
         $('#fppBM_countRules').text(nWx || '');
         $('#fppBM_countWarnings').text(nWarn || '');
+        $('#fppBM_countTime').text(nTime || '');
+    }
+    function renderTimeRule(r, idx, box) {
+        var rkey = itemKey('rule:', r);
+        var rTitle = el('strong', { text: r.name || 'Quiet hours' });
+        var rName = input(r, 'name', 'text', { maxlength: 64 });
+        rName.addEventListener('input', function () { rTitle.textContent = r.name || 'Quiet hours'; });
+        var nt = { on: r.quiet === false };
+        var ntc = check(nt, 'on', 'Notify me when it starts and ends');
+        ntc.querySelector('input').addEventListener('change', function () { r.quiet = !nt.on; markDirty(true); });
+        var rows = [field('Name', rName)].concat(timeParams(r)).concat([
+            el('div', { class: 'col-12' }, [el('div', { class: 'small mb-1', text: 'Takes out' }), elementChecks(r.elements, 'None ticked = all elements')]),
+            el('div', { class: 'col-12' }, [ntc, el('div', { class: 'form-text', text: 'Each element does what it\u2019s set to when it\u2019s out (black it out or switch playlists), at the end of a song.' })])]);
+        var tn = r.params && r.params.start ? timeTonight(r, Date.now()) : null;
+        var skipRow = null;
+        if (r.id && tn && tn.applies) {
+            skipRow = el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-2 pt-2 border-top' }, [
+                el('span', { class: 'small text-body-secondary me-auto', text: tn.skipped ? 'Skipped tonight.' : (tn.active ? 'In effect now.' : 'Tonight: from ' + clock(r.params.start) + '.') }),
+                el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', on: { click: function () { skipTonight(r, !tn.skipped, renderRules); } } },
+                    [el('i', { class: 'fas ' + (tn.skipped ? 'fa-undo' : 'fa-moon') }), tn.skipped ? ' Undo skip' : ' Skip tonight'])]);
+        } else if (r.id && tn) {
+            skipRow = el('div', { class: 'small text-body-secondary mt-2 pt-2 border-top', text: 'Not tonight (' + tn.why + ').' });
+        }
+        var sw = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', 'aria-label': 'Use ' + (r.name || 'this trigger') });
+        sw.checked = r.enabled !== false;
+        sw.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        sw.addEventListener('change', function () { r.enabled = sw.checked; markDirty(true); renderRules(); });
+        if (r.enabled === false) { rTitle.classList.add('text-body-secondary'); }
+        var when = 'from ' + clock(r.params.start || '22:00') + (r.params.end ? ' to ' + clock(r.params.end) : ' until the show ends');
+        box.appendChild(collapsible(rkey, [
+            el('div', { class: 'form-check form-switch mb-0' }, [sw]),
+            rTitle,
+            tn && tn.skipped ? el('span', { class: 'badge text-bg-secondary', text: 'Skipped tonight' }) : null,
+            el('span', { class: 'small text-body-secondary', text: when + ' \u00b7 takes out ' +
+                ((r.elements || []).length ? r.elements.map(function (i) { var e = cfg.elements.filter(function (x) { return x.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything') }),
+            removeBtn('Remove ' + (r.name || 'trigger'), function () { removeItem('rules', idx, r.name || 'trigger', renderAll); })
+        ], [
+            r.enabled === false ? el('div', { class: 'small text-body-secondary mb-2', text: 'Off: B-Mode ignores this trigger until you switch it back on.' }) : null,
+            el('div', { class: 'row g-2' }, rows),
+            skipRow
+        ], !r._saved));
     }
 
     // Notification help, shared by Settings and the setup guide.
@@ -2267,6 +2404,16 @@
 
         var en = document.getElementById('fppBM_elementsNow');
         en.textContent = '';
+        (r.config.rules || []).filter(function (x) { return x.type === 'time_window' && x.enabled !== false; }).forEach(function (x) {
+            var tn = timeTonight(x, Date.now());
+            if (!tn.applies) { return; }
+            var names = (x.elements || []).length ? x.elements.map(function (i) { var e = r.config.elements.filter(function (y) { return y.id === i; })[0]; return e ? e.name : i; }).join(', ') : 'everything';
+            var ed = cfg && cfg.rules.filter(function (y) { return y.id === x.id; })[0];
+            en.appendChild(el('div', { class: 'small mb-1 d-flex flex-wrap align-items-center gap-2' }, [
+                el('span', {}, [el('i', { class: 'fas fa-clock me-1' }), x.name + ': ' + (tn.skipped ? 'skipped tonight' : (tn.active ? 'in effect now' : 'tonight from ' + clock(x.params.start))) + ' (' + names + ')']),
+                ed ? el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: tn.skipped ? 'Undo skip' : 'Skip tonight',
+                    on: { click: function () { skipTonight(ed, !tn.skipped, renderRules); } } }) : null]));
+        });
         var booting = (r.config.elements || []).filter(function (e) { var x = (s.rules || {})['health-' + e.id]; return x && x.starting && !x.tripped; });
         if (booting.length) {
             var gu = Math.max((s.grace && s.grace.until) || 0, Math.max.apply(null, booting.map(function (e) { return (s.graceEl || {})[e.id] || 0; })));
@@ -2578,6 +2725,15 @@
         box.scrollIntoView({ block: 'nearest' });
     });
     $('#fppBM_addWarning').on('click', function () { addTrigger(WARNING_CHOICE); });
+    $('#fppBM_addTime').on('click', function () {
+        var r = { name: 'Quiet hours', enabled: true, type: 'time_window', params: { start: '22:00', end: '', days: [0, 1, 2, 3, 4, 5, 6], exclude: [], skip: '' },
+                  elements: [], action: 'auto', actionChosen: true, askTimeoutMin: 15, askAutoSwitch: false, clearMinutes: 0, onClear: 'auto', quiet: true };
+        cfg.rules.push(r);
+        openState[itemKey('rule:', r)] = true;
+        openSec('time'); renderRules(); markDirty();
+        var d = document.querySelector('#fppBM details[data-key="' + itemKey('rule:', r) + '"]');
+        if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); var n = d.querySelector('input[type=text]'); if (n) { n.focus(); n.select(); } }
+    });
     $('#fppBM_runSetup').on('click', function () { startWizard(0); });
     $('#fppBM').on('change input', '#fppBM_notifyMqtt, #fppBM_notifyEmail, #fppBM_emailTo', function () { setTimeout(renderNotifyNotes, 0); });
     $('#fppBM').on('input', '[data-key]:not([type=number])', function () { markDirty(); });

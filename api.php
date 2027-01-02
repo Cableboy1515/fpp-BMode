@@ -23,6 +23,7 @@ function getEndpointsfppBMode()
         array('method' => 'GET',  'endpoint' => 'darkNames', 'callback' => 'fppBMode_darkNames'),
         array('method' => 'POST', 'endpoint' => 'power/:element/:action', 'callback' => 'fppBMode_powerTest'),
         array('method' => 'GET',  'endpoint' => 'fppSensors', 'callback' => 'fppBMode_fppSensors'),
+        array('method' => 'POST', 'endpoint' => 'skip/:rule/:on', 'callback' => 'fppBMode_skip'),
     );
 }
 
@@ -183,6 +184,19 @@ function fppBMode_powerTest()
     list($rc, $out) = fppBMode_python(array('powertest', $el, $action), null, 30);
     $j = json_decode($out, true);
     return json(is_array($j) ? $j : array('error' => 'Test failed (see the plugin log)'));
+}
+
+// POST /api/plugin/fpp-BMode/skip/:rule/on|off  - Skip tonight for a time-of-day trigger (or undo)
+function fppBMode_skip()
+{
+    $rule = params('rule');
+    $on = params('on');
+    if (!preg_match('/^[a-z0-9-]{1,64}$/', $rule) || !in_array($on, array('on', 'off'), true)) {
+        return json(array('error' => 'Bad request'));
+    }
+    list($rc, $out) = fppBMode_python(array('skip', $rule, $on), null, 15);
+    $j = json_decode($out, true);
+    return json(is_array($j) ? $j : array('error' => 'Could not change it (see the plugin log)'));
 }
 
 // GET /api/plugin/fpp-BMode/fppSensors?host=  - temperature sensors on this FPP or another one

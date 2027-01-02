@@ -236,8 +236,23 @@ def check_weather(rule, window, cfg=None):
     return v, v, None       # numeric: the caller applies hysteresis
 
 
+def check_time(rule):
+    import datetime
+    active, night, why = core.time_state(rule["params"], datetime.datetime.fromtimestamp(C.NOW()))
+    p = rule["params"]
+    when = "from %s" % _clock(p["start"]) + (" to %s" % _clock(p["end"]) if p["end"] else " until the show ends")
+    return active, ("in effect (%s)" % when) if active else "%s (%s)" % (why, when), None
+
+
+def _clock(hhmm):
+    h, m = [int(x) for x in hhmm.split(":")]
+    return "%d:%02d %s" % ((h % 12) or 12, m, "AM" if h < 12 else "PM")
+
+
 def run_check(rule, info, window, cfg=None):
     kind = core.RULE_TYPES[rule["type"]][0]
+    if kind == "time":
+        return check_time(rule)
     if kind == "weather":
         return check_weather(rule, window, cfg)
     return check_device(rule, info)
@@ -246,6 +261,9 @@ def run_check(rule, info, window, cfg=None):
 # --------------------------------------------------------------------------
 # Rule state machine
 # --------------------------------------------------------------------------
+QUIET = set()          # change reasons from triggers set not to notify
+
+
 UNITS = {"wind_gust": " mph gusts", "wind_speed": " mph wind", "rain_chance": "% rain chance",
          "snowfall": " in of snow", "temp_low": "\u00b0", "temp_high": "\u00b0"}
 
@@ -327,13 +345,15 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
     sid = "rule:" + rule["id"]
     els = rule_elements(cfg, rule)
     names = ", ".join(swap.element_names(cfg, els))
+    quiet = rule.get("quiet")
     if cond and not tripped:
         rs.update(tripped=True, since=int(C.NOW()), clearSince=None, ack=False, stayAcked=False)
-        what = describe(cfg, rule, value)
+        what = describe(cfg, rule, value) if rule["type"] != "time_window" else rule["name"]
         if cfg["dryRun"]:
             msg = "%s. Would take out: %s (dry run, nothing changed)." % (what, names)
             note(s, msg, "dryrun")
-            notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
+            if not quiet:
+                notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
             rs["ack"] = True
         elif rule["action"] == "notify":
             msg = "%s. Affects: %s. B-Mode was not changed." % (what, names)
@@ -348,6 +368,8 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
             add_source(s, sid, els, rule["name"], True)
             C.history("condition", "%s: entering B-Mode automatically" % what)
             changes.append(" because of %s" % what)
+            if quiet:
+                QUIET.add(changes[-1])
     elif tripped and cond:
         rs["clearSince"] = None
     elif tripped and not cond:
@@ -360,8 +382,10 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
             if sid in s["sources"]:
                 if rule["onClear"] == "auto":
                     s["sources"].pop(sid)
-                    C.history("condition", "'%s' cleared: returning automatically" % rule["name"])
-                    changes.append(" now that '%s' has cleared" % rule["name"])
+                    C.history("condition", "'%s' %s: returning automatically" % (rule["name"], "ended" if rule["type"] == "time_window" else "cleared"))
+                    changes.append(" now that '%s' has %s" % (rule["name"], "ended" if rule["type"] == "time_window" else "cleared"))
+                    if quiet:
+                        QUIET.add(changes[-1])
                 elif rule["onClear"] == "ask":
                     ask(cfg, s, rule, "return", "'%s' has cleared. Return to A-Mode?" % rule["name"], info)
                 else:
@@ -371,7 +395,8 @@ def step_rule(cfg, s, rule, cond, value, err, info, changes):
             elif rule["action"] == "notify" or cfg["dryRun"]:
                 msg = "'%s' has cleared." % rule["name"]
                 note(s, msg, "condition")
-                notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
+                if not quiet:
+                    notify.send(cfg, "B-Mode: " + rule["name"], msg, info=info)
 
 
 def expire_questions(cfg, s, info, changes):
@@ -432,7 +457,13 @@ def tick(cfg, info, window):
         s["window"] = list(window) if window else None
         s["monitorBeat"] = int(C.NOW())
         if changes:
-            swap.reconcile(cfg, s, info, None, changes[0])
+            # Only quiet (time-of-day) changes: switch without a notification.
+            swap.QUIET = all(c in QUIET for c in changes)
+            try:
+                swap.reconcile(cfg, s, info, None, changes[0])
+            finally:
+                swap.QUIET = False
+        QUIET.clear()
         swap.finish(cfg, s, info)
 
 

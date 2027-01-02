@@ -255,6 +255,7 @@ RULE_TYPES = {
     "temp_low": ("weather", "Temperature too cold"),
     "temp_high": ("weather", "Temperature too hot"),
     "warning_text": ("device", "FPP warning contains text"),
+    "time_window": ("time", "Time of day"),
     # Element health checks (built from each element's hardware link):
     "output_down": ("device", "FPP output controller unreachable"),
     "ping": ("device", "Device does not answer ping"),
@@ -264,7 +265,7 @@ RULE_TYPES = {
     "wled": ("device", "WLED device offline"),
 }
 CONDITION_TYPES = ("wind_gust", "wind_speed", "rain_chance", "snowfall", "nws_alert", "temp_low", "temp_high",
-                   "warning_text")
+                   "warning_text", "time_window")
 HOST_TYPES = ("none", "fpp_output", "fpp_remote", "wled", "ping", "tcp", "http")
 ELEMENT_KINDS = ("controller", "item", "custom")
 CONFIG_VERSION = 2
@@ -575,6 +576,54 @@ def normalize_sensor(x):
     }
 
 
+def _hhmm(v, default):
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(v or "").strip())
+    return "%02d:%02d" % (int(m.group(1)), int(m.group(2))) if m else default
+
+
+def _mins(hhmm):
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def time_state(params, now):
+    """Is a time-of-day trigger in effect at `now` (a datetime)?
+
+    Returns (active, night, why). `night` is the date of the evening the
+    show belongs to: after midnight still counts as the night before. Days,
+    excluded dates and Skip tonight are judged by that night."""
+    import datetime as _dt
+    m = now.hour * 60 + now.minute
+    start = _mins(params["start"])
+    end = _mins(params["end"]) if params.get("end") else None
+    today, yesterday = now.date(), now.date() - _dt.timedelta(days=1)
+    if end is not None and end > start:                 # e.g. 18:00-22:00
+        inside, night = start <= m < end, today
+    else:                                               # crosses midnight, or until the show ends
+        cut = end if end is not None else (12 * 60 if start >= 12 * 60 else 0)
+        if m >= start:
+            inside, night = True, today
+        elif m < cut:
+            inside, night = True, yesterday
+        else:
+            inside, night = False, today
+    if not inside:
+        return False, night, "outside the hours"
+    if night.weekday() not in params["days"]:
+        return False, night, "not on %s" % night.strftime("%A")
+    if night.strftime("%m-%d") in params["exclude"]:
+        return False, night, "%s is excluded" % night.strftime("%b %-d")
+    if params.get("skip") == night.isoformat():
+        return False, night, "skipped tonight"
+    return True, night, "in effect"
+
+
+def show_night(now):
+    """The evening a moment belongs to (before noon = the night before)."""
+    import datetime as _dt
+    return now.date() - _dt.timedelta(days=1) if now.hour < 12 else now.date()
+
+
 def normalize_rule(r, element_ids, used_ids):
     if not isinstance(r, dict) or r.get("type") not in CONDITION_TYPES:
         return None
@@ -595,6 +644,15 @@ def normalize_rule(r, element_ids, used_ids):
         hi = 100 if t == "rain_chance" else 200
         params["enter"] = _num(p.get("enter"), 0, hi, d_enter)
         params["exit"] = min(params["enter"], _num(p.get("exit"), 0, hi, d_exit))
+    elif t == "time_window":
+        params["start"] = _hhmm(p.get("start"), "22:00")
+        params["end"] = _hhmm(p.get("end"), "") if p.get("end") else ""      # "" = until the show ends
+        days = p.get("days") if isinstance(p.get("days"), list) else list(range(7))
+        params["days"] = sorted({int(d) for d in days if str(d).lstrip("-").isdigit() and 0 <= int(d) <= 6})
+        ex = p.get("exclude") if isinstance(p.get("exclude"), list) else []
+        params["exclude"] = sorted({str(d) for d in ex if re.fullmatch(r"(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", str(d))})[:60]
+        skip = str(p.get("skip") or "")
+        params["skip"] = skip if re.fullmatch(r"\d{4}-\d{2}-\d{2}", skip) else ""
     elif t == "nws_alert":
         params["events"] = _names(p.get("events"), 20) or ["High Wind Warning", "Wind Advisory"]
     elif t in ("output_down", "warning_text"):
@@ -619,6 +677,18 @@ def normalize_rule(r, element_ids, used_ids):
     while rid in used_ids:
         rid += "-2"
     used_ids.add(rid)
+    if t == "time_window":
+        # Expected every night: it just happens, quietly unless you ask to be told.
+        return {
+            "id": rid,
+            "name": (str(r.get("name") or "Quiet hours").strip() or "Quiet hours")[:64],
+            "enabled": bool(r.get("enabled", True)),
+            "type": t, "params": params,
+            "elements": [e for e in _names(r.get("elements"), 20) if e in element_ids],
+            "action": "auto", "actionChosen": True, "askTimeoutMin": 15, "askAutoSwitch": False,
+            "clearMinutes": 0, "onClear": "auto",
+            "quiet": bool(r.get("quiet", True)),
+        }
     return {
         "id": rid,
         "name": (str(r.get("name") or RULE_TYPES[t][1]).strip() or RULE_TYPES[t][1])[:64],

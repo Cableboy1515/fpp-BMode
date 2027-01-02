@@ -37,8 +37,8 @@ Four tabs:
   keep the show going), and a setup checklist until you're done.
 - **Setup:** your elements and shows, with a *What plays when* table worked out
   from them.
-- **Triggers:** offline checks, weather (including temperature) and FPP
-  warnings, each with its own *Add* and an on/off switch per trigger, plus when
+- **Triggers:** offline checks, weather (including temperature), FPP warnings
+  and time of day, each with its own *Add* and an on/off switch per trigger, plus when
   to check.
 - **Settings:** notifications, the Home Assistant connection, dry run and
   history.
@@ -143,6 +143,13 @@ playlist switches don't restart it.
   If the sensor stops reporting, it can fall back to the forecast and tell you.
   Sensor triggers work even with forecasts turned off.
 - Any FPP warning text
+- **Time of day:** take elements out at set hours while the show keeps running,
+  such as floods off after 10 PM for the neighbors. From a time until a set time
+  (past midnight is fine) or until the show ends, on the nights you tick, except
+  on dates you list (every year, such as Dec 24 or Dec 31). After midnight counts
+  as the night before. *Skip tonight* (on the trigger and on the Status tab)
+  turns it off until tomorrow. It happens at the end of a song, comes back on
+  its own, survives restarts, and doesn't notify you unless you tick that.
 - Each element's offline check (see above)
 - Buttons, FPP commands and Home Assistant
 
